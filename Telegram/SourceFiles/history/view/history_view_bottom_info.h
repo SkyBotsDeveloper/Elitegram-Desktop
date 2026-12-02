@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flags.h"
 #include "history/view/history_view_object.h"
 #include "ui/text/text.h"
-#include "base/flags.h"
 
 namespace Ui {
 struct ChatPaintContext;
@@ -47,6 +47,7 @@ public:
 			EditedPrimary  = 0x800,
 			Ephemeral      = 0x1000,
 			Updated        = 0x2000,
+			FullDate       = 0x4000,
 			//Unread, // We don't want to pass and update it in Date for now.
 		};
 		friend inline constexpr bool is_flag_type(Flag) { return true; };
@@ -82,6 +83,7 @@ public:
 		int outerWidth,
 		bool unread,
 		bool inverted,
+		bool leftToRight,
 		const PaintContext &context) const;
 
 	[[nodiscard]] auto takeEffectAnimation()
