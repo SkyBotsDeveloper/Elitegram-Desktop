@@ -34,7 +34,7 @@ jobs:
           git submodule update --init --recursive --depth=1 --jobs=4
           if ($LASTEXITCODE) { throw 'Cannot fetch a pinned submodule revision.' }
           $pins = @(git submodule status --recursive)
-          if ($LASTEXITCODE -or !$pins.Count -or ($pins | Where-Object { $_ -notmatch '^ [a-f0-9]{40} ' })) {
+          if ($LASTEXITCODE -or !$pins.Count -or ($pins | Where-Object { $_ -match '^[-+U]' })) {
             throw 'A submodule does not match its recorded pin.'
           }
           $pins
