@@ -20,7 +20,7 @@ if (!(Test-Path -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\1
     throw 'Windows SDK 10.0.26100.0 is unavailable.'
 }
 
-$drive = (Get-Item -LiteralPath $env:GITHUB_WORKSPACE).PSDrive.Name
+$drive = (Get-Item -LiteralPath (Join-Path $env:USERPROFILE 'TBuild')).PSDrive.Name
 $before = (Get-PSDrive $drive).Free / 1GB
 if ($drive -eq 'C' -and $before -lt 45) {
     $discard = @('C:\Android\android-sdk', 'C:\Miniconda', 'C:\ghcup', 'C:\cabal',

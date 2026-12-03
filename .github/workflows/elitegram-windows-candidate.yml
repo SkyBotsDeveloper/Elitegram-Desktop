@@ -23,6 +23,12 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
       GIT_TERMINAL_PROMPT: '0'
     steps:
+      - name: Set up the upstream Windows build volume
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'GitHub-hosted runner required.' }
+          $root = New-Item -ItemType Directory (Join-Path $env:USERPROFILE 'TBuild')
+          New-Item -ItemType Junction -Path (Join-Path $env:GITHUB_WORKSPACE 'TBuild') -Target $root.FullName
       - uses: actions/checkout@v6
         with:
           path: TBuild/src
@@ -39,7 +45,13 @@ jobs:
             foreach ($line in $tree) {
               if ($line -match '^160000 commit ([0-9a-f]{40})\t(.+)$') {
                 $expected = $Matches[1]
-                $path = Join-Path $root $Matches[2]
+                $relative = $Matches[2]
+                if ($relative -eq 'tests/test262' -and (Split-Path $root -Leaf) -eq 'nova-safe' -and
+                    (git -C $root config -f .gitmodules --get submodule.tests/test262.update) -eq 'none') {
+                  Write-Host 'Skipping the upstream-disabled optional nova-safe test suite.'
+                  continue
+                }
+                $path = Join-Path $root $relative
                 $actual = git -C $path rev-parse HEAD
                 if ($LASTEXITCODE -or $actual -ne $expected) {
                   throw "Gitlink mismatch at $path (expected $expected, found $actual)"
