@@ -22,6 +22,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
       GIT_TERMINAL_PROMPT: '0'
+      SKIP_DUMPSYMS: '0'
     steps:
       - name: Set up the upstream Windows build volume
         shell: pwsh
@@ -89,7 +90,10 @@ jobs:
             TBuild/Libraries/win64
             TBuild/ThirdParty
           key: ${{ steps.toolchain.outputs.key }}
+          restore-keys: |
+            ${{ steps.toolchain.outputs.key }}-partial-
       - name: Prepare release dependencies
+        id: prepare
         working-directory: TBuild/src
         shell: cmd
         run: |
@@ -98,6 +102,15 @@ jobs:
           git config --global user.email "elitegram-ci@users.noreply.github.com"
           nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
           call Telegram\build\prepare\win.bat silent || exit /b 1
+      - name: Checkpoint dependency preparation after failure
+        if: failure() && steps.prepare.outcome == 'failure' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            TBuild/Libraries/win64
+            TBuild/ThirdParty
+          key: ${{ steps.toolchain.outputs.key }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Keep compiled dependency products
         working-directory: TBuild/src
         shell: bash
@@ -106,7 +119,9 @@ jobs:
           find ../Libraries/win64 '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.dll' \
             -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' \
             -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' \
-            -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*' ')' -type f ')' -o -empty ')' -delete
+            -o -path '*/qt6_windows7/*' -o -path '*/nv-codec-headers/*' -o -path '*/tlottie/*' \
+            -o -path '*/wallet-engine/*' -o -path '*/tdesktop_rust/src/*' -o -path '*/tdesktop_rust/Cargo.*' \
+            -o -path '*/src/wallet_engine/*' ')' -type f ')' -o -empty ')' -delete
           df -h .
       - name: Save prepared dependencies before compiling
         if: steps.deps.outputs.cache-hit != 'true'
