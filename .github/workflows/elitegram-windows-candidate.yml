@@ -1,0 +1,120 @@
+name: Elitegram Windows x64 candidate
+
+on:
+  push:
+    branches: [ci/elitegram-v7.4.7]
+    paths-ignore: [UPGRADE-CHECKPOINT.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elitegram-windows-candidate
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'SkyBotsDeveloper/Elitegram-Desktop' && github.ref == 'refs/heads/ci/elitegram-v7.4.7'
+    runs-on: windows-2025
+    timeout-minutes: 350
+    env:
+      CARGO_INCREMENTAL: '0'
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: TBuild/src
+          persist-credentials: false
+      - name: Verify clean recursive dependency checkout
+        working-directory: TBuild/src
+        shell: pwsh
+        run: |
+          git submodule update --init --recursive --depth=1 --jobs=4
+          if ($LASTEXITCODE) { throw 'Cannot fetch a pinned submodule revision.' }
+          $pins = @(git submodule status --recursive)
+          if ($LASTEXITCODE -or !$pins.Count -or ($pins | Where-Object { $_ -notmatch '^ [a-f0-9]{40} ' })) {
+            throw 'A submodule does not match its recorded pin.'
+          }
+          $pins
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.10'
+      - name: Check toolchain and reclaim hosted runner space
+        id: toolchain
+        working-directory: TBuild/src
+        shell: pwsh
+        run: .github/scripts/windows-candidate-preflight.ps1
+      - name: Restore exact dependency cache
+        id: deps
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            TBuild/Libraries/win64
+            TBuild/ThirdParty
+          key: ${{ steps.toolchain.outputs.key }}
+      - name: Prepare release dependencies
+        working-directory: TBuild/src
+        shell: cmd
+        run: |
+          call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          git config --global user.name "Elitegram Windows CI"
+          git config --global user.email "elitegram-ci@users.noreply.github.com"
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          call Telegram\build\prepare\win.bat silent || exit /b 1
+      - name: Keep compiled dependency products
+        working-directory: TBuild/src
+        shell: bash
+        run: |
+          set -euo pipefail
+          find ../Libraries/win64 '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.dll' \
+            -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' \
+            -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' \
+            -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*' ')' -type f ')' -o -empty ')' -delete
+          df -h .
+      - name: Save prepared dependencies before compiling
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            TBuild/Libraries/win64
+            TBuild/ThirdParty
+          key: ${{ steps.toolchain.outputs.key }}
+      - name: Configure and build optimized x64 test API candidate
+        working-directory: TBuild/src
+        shell: cmd
+        run: |
+          call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          cd Telegram
+          call configure.bat -G "Ninja Multi-Config" -D TDESKTOP_API_TEST=ON ^
+            -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
+            -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
+          cmake --build ..\out --config Release --target Telegram --parallel 4
+      - name: Package executable, updater and runtime files
+        working-directory: TBuild/src
+        shell: pwsh
+        run: .github/scripts/windows-candidate-package.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Elitegram-Desktop-v7.4.7-Windows-x64-test-api
+          path: ${{ runner.temp }}/elitegram-candidate-artifact
+          if-no-files-found: error
+          retention-days: 14
+
+  smoke:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: Elitegram-Desktop-v7.4.7-Windows-x64-test-api
+          path: ${{ runner.temp }}/elitegram-candidate-artifact
+      - name: Check startup and migration from an empty v1.0.0 profile
+        shell: pwsh
+        run: .github/scripts/windows-candidate-smoke.ps1

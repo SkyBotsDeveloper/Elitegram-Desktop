@@ -1,0 +1,26 @@
+$ErrorActionPreference = 'Stop'
+$build = (Resolve-Path 'out/Release').Path
+$staging = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'elitegram-candidate-artifact')
+foreach ($name in 'Elitegram.exe', 'Updater.exe', 'modules/x64/d3d/d3dcompiler_47.dll') {
+    if (!(Test-Path -LiteralPath (Join-Path $build $name) -PathType Leaf)) {
+        throw "Missing runtime file: $name"
+    }
+}
+$version = (Get-Item -LiteralPath (Join-Path $build 'Elitegram.exe')).VersionInfo
+if ($version.ProductName -ne 'Elitegram Desktop' -or $version.FileVersion -notmatch '^7\.4\.7(?:\.0)?$') {
+    throw 'Unexpected application brand or version.'
+}
+Copy-Item -LiteralPath @((Join-Path $build 'Elitegram.exe'), (Join-Path $build 'Updater.exe')) -Destination $staging
+Get-ChildItem -LiteralPath $build -Filter '*.dll' -File | Copy-Item -Destination $staging
+Copy-Item -LiteralPath (Join-Path $build 'modules') -Destination $staging -Recurse
+Copy-Item -LiteralPath 'LICENSE','LEGAL' -Destination $staging
+@(
+    "Source: $env:GITHUB_SHA"
+    'Windows x64, optimized Release configuration. Unsigned synthetic test candidate.'
+    'Built with the upstream test API. Use only disposable profiles without authenticated sessions.'
+) | Set-Content -LiteralPath (Join-Path $staging 'BUILD.txt') -Encoding utf8
+Get-ChildItem -LiteralPath $staging -Recurse -File | Sort-Object FullName | ForEach-Object {
+    $relative = [IO.Path]::GetRelativePath($staging.FullName, $_.FullName).Replace('\','/')
+    '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $relative
+} | Set-Content -LiteralPath (Join-Path $staging 'SHA256SUMS.txt') -Encoding ascii
+Get-Content -LiteralPath (Join-Path $staging 'SHA256SUMS.txt') >> $env:GITHUB_STEP_SUMMARY
