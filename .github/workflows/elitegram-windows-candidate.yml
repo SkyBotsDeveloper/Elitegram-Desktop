@@ -33,11 +33,23 @@ jobs:
         run: |
           git submodule update --init --recursive --depth=1 --jobs=4
           if ($LASTEXITCODE) { throw 'Cannot fetch a pinned submodule revision.' }
-          $pins = @(git submodule status --recursive)
-          if ($LASTEXITCODE -or !$pins.Count -or ($pins | Where-Object { $_ -match '^[-+U]' })) {
-            throw 'A submodule does not match its recorded pin.'
+          function Verify-Gitlinks([string] $root) {
+            $tree = @(git -C $root ls-tree -r HEAD)
+            if ($LASTEXITCODE) { throw "Cannot read gitlinks under $root" }
+            foreach ($line in $tree) {
+              if ($line -match '^160000 commit ([0-9a-f]{40})\t(.+)$') {
+                $expected = $Matches[1]
+                $path = Join-Path $root $Matches[2]
+                $actual = git -C $path rev-parse HEAD
+                if ($LASTEXITCODE -or $actual -ne $expected) {
+                  throw "Gitlink mismatch at $path (expected $expected, found $actual)"
+                }
+                Write-Host "$expected $path"
+                Verify-Gitlinks $path
+              }
+            }
           }
-          $pins
+          Verify-Gitlinks (Get-Location).Path
       - uses: actions/setup-python@v6
         with:
           python-version: '3.10'
