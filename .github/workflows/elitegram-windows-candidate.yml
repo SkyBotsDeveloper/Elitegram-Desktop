@@ -42,13 +42,24 @@ jobs:
           function Verify-Gitlinks([string] $root) {
             $tree = @(git -C $root ls-tree -r HEAD)
             if ($LASTEXITCODE) { throw "Cannot read gitlinks under $root" }
+            $disabled = @()
+            $moduleFile = Join-Path $root '.gitmodules'
+            if (Test-Path -LiteralPath $moduleFile) {
+              $modulePaths = @(git config -f $moduleFile --get-regexp '^submodule\..*\.path$')
+              foreach ($entry in $modulePaths) {
+                if ($entry -match '^(submodule\..*)\.path (.+)$') {
+                  $module = $Matches[1]
+                  $modulePath = $Matches[2]
+                  if ((git config -f $moduleFile --get "$module.update") -eq 'none') { $disabled += $modulePath }
+                }
+              }
+            }
             foreach ($line in $tree) {
               if ($line -match '^160000 commit ([0-9a-f]{40})\t(.+)$') {
                 $expected = $Matches[1]
                 $relative = $Matches[2]
-                if ($relative -eq 'tests/test262' -and (Split-Path $root -Leaf) -eq 'nova-safe' -and
-                    (git -C $root config -f .gitmodules --get submodule.tests/test262.update) -eq 'none') {
-                  Write-Host 'Skipping the upstream-disabled optional nova-safe test suite.'
+                if ($relative -in $disabled) {
+                  Write-Host "Skipped upstream-disabled gitlink $root/$relative"
                   continue
                 }
                 $path = Join-Path $root $relative
