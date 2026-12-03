@@ -92,6 +92,29 @@ jobs:
           key: ${{ steps.toolchain.outputs.key }}
           restore-keys: |
             ${{ steps.toolchain.outputs.key }}-partial-
+            ${{ steps.toolchain.outputs.legacy-key }}-partial-47066880525-1
+      - name: Validate restored layout and reclaim intermediate files
+        working-directory: TBuild/src
+        shell: pwsh
+        env:
+          RESTORED_KEY: ${{ steps.deps.outputs.cache-matched-key }}
+        run: |
+          Write-Host "Restored cache: $env:RESTORED_KEY"
+          if ($env:RESTORED_KEY -like '*-partial-47066880525-1') {
+            $expected = @('breakpad','tg_angle','qt6_windows7')
+            foreach ($stage in $expected) {
+              if (!(Test-Path -LiteralPath "../Libraries/win64/cache_keys/$stage" -PathType Leaf)) {
+                throw "Expected completed stage missing from restored cache: $stage"
+              }
+            }
+          }
+          .github/scripts/windows-candidate-space.ps1 Restored
+          $temp = Get-Item -LiteralPath $env:RUNNER_TEMP
+          if ($temp.PSDrive.Name -eq 'D' -and (Get-PSDrive D).Free -ge 10GB) {
+            $scratch = New-Item -ItemType Directory (Join-Path $temp.FullName 'elitegram-compiler-temp')
+            "TEMP=$($scratch.FullName)" >> $env:GITHUB_ENV
+            "TMP=$($scratch.FullName)" >> $env:GITHUB_ENV
+          }
       - name: Prepare release dependencies
         id: prepare
         working-directory: TBuild/src
@@ -101,7 +124,7 @@ jobs:
           git config --global user.name "Elitegram Windows CI"
           git config --global user.email "elitegram-ci@users.noreply.github.com"
           nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
-          call Telegram\build\prepare\win.bat silent || exit /b 1
+          python .github\scripts\windows-candidate-prepare.py || exit /b 1
       - name: Checkpoint dependency preparation after failure
         if: failure() && steps.prepare.outcome == 'failure' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -132,6 +155,10 @@ jobs:
             TBuild/Libraries/win64
             TBuild/ThirdParty
           key: ${{ steps.toolchain.outputs.key }}
+      - name: Check space for the application compile and link
+        working-directory: TBuild/src
+        shell: pwsh
+        run: .github/scripts/windows-candidate-space.ps1 App
       - name: Configure and build optimized x64 test API candidate
         working-directory: TBuild/src
         shell: cmd

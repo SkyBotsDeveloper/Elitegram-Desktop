@@ -97,5 +97,7 @@ $fingerprints = @(
 ) | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }
 $cacheInput = $fingerprints + @($toolset.Version, $pythonVersion, $env:ImageOS, $atlComponent, '10.0.26100.0', 'Qt-6.12.0', 'both-configs')
 $cacheHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($cacheInput -join ':')))
+$profileHash = (Get-FileHash -LiteralPath '.github/scripts/windows-candidate-prepare.py' -Algorithm SHA256).Hash.Substring(0, 16)
 "ELITEGRAM_VCVARS=$($toolset.Vcvars)" >> $env:GITHUB_ENV
-"key=elitegram-windows-x64-$cacheHash" >> $env:GITHUB_OUTPUT
+"key=elitegram-windows-x64-$cacheHash-qt-release-$profileHash" >> $env:GITHUB_OUTPUT
+"legacy-key=elitegram-windows-x64-$cacheHash" >> $env:GITHUB_OUTPUT
