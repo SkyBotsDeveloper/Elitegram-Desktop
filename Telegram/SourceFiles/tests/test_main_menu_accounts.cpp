@@ -2,6 +2,7 @@
 
 #include "base/invoke_queued.h"
 #include "ui/effects/animations.h"
+#include "ui/style/style_palette_colorizer.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/rp_window.h"
 #include "ui/wrap/slide_wrap.h"
@@ -12,6 +13,7 @@
 #include <QtCore/QDebug>
 #include <QtCore/QEventLoop>
 #include <QtCore/QTimer>
+#include <QtGui/QPalette>
 #include <QtGui/QtEvents>
 
 namespace Test {
@@ -53,6 +55,25 @@ bool Wheel(QWidget *target, int delta) {
 [[nodiscard]] int Run(not_null<Ui::RpWidget*> body) {
 	Ui::Animations::Manager::SetScheduleWithInvokeQueued(true);
 	QApplication::setActiveWindow(body->window());
+	const auto theme = qEnvironmentVariable("ELITEGRAM_ACCOUNT_SCROLL_THEME");
+	if (theme == u"dark"_q) {
+		auto night = style::palette();
+		using Result = style::palette::SetResult;
+		const auto color = [&](const char *key, uchar r, uchar g, uchar b, uchar a) {
+			return night.setColor(QLatin1String(key), r, g, b, a) == Result::Ok;
+		};
+		if (!color("windowBg", 0x17, 0x21, 0x2b, 0xff)
+			|| !color("windowFg", 0xf5, 0xf5, 0xf5, 0xff)
+			|| !color("windowBgOver", 0x23, 0x2e, 0x3c, 0xff)
+			|| !color("windowFgOver", 0xe9, 0xec, 0xf0, 0xff)
+			|| !color("scrollBarBg", 0xff, 0xff, 0xff, 0x53)
+			|| !color("scrollBg", 0xff, 0xff, 0xff, 0x1a)) {
+			qCritical() << "Could not apply the sidebar fixture's dark palette.";
+			return 1;
+		}
+		night.finalize();
+		style::main_palette::apply(night);
+	}
 	const auto &buttonStyle = st::defaultSettingsButton;
 	const auto rowHeight = buttonStyle.padding.top()
 		+ buttonStyle.height
@@ -83,6 +104,9 @@ bool Wheel(QWidget *target, int delta) {
 	for (const auto count : { 1, 6, 7, 8, 25, 50, 100 }) {
 		qInfo() << "Begin synthetic rows:" << count;
 		auto frame = object_ptr<Ui::RpWidget>(body);
+		auto palette = frame->palette();
+		palette.setColor(QPalette::Window, st::windowBg->c);
+		frame->setPalette(palette);
 		frame->setAutoFillBackground(true);
 		auto header = object_ptr<Ui::SettingsButton>(
 			frame,
@@ -214,9 +238,9 @@ bool Wheel(QWidget *target, int delta) {
 				"keyboard focus reveals the last row");
 
 			const auto output = qEnvironmentVariable("ELITEGRAM_ACCOUNT_SCROLL_SCREENSHOTS");
-			const auto path = QDir(output).filePath(u"accounts-%1-%2x.png"_q.arg(
+			const auto path = QDir(output).filePath(u"accounts-%1-%2-%3x.png"_q.arg(
 				count
-			).arg(qEnvironmentVariable("QT_SCALE_FACTOR")));
+			).arg(theme, qEnvironmentVariable("QT_SCALE_FACTOR")));
 			check(!output.isEmpty() && frame->grab().save(path),
 				"save screenshot with a scrolled list");
 		}

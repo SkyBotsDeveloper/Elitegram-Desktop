@@ -24,6 +24,7 @@ add_subdirectory(codegen)
 get_filename_component(src_loc SourceFiles REALPATH)
 get_filename_component(res_loc Resources REALPATH)
 
+set(DESKTOP_APP_DISABLE_AUTOUPDATE ON)
 include(cmake/telegram_options.cmake)
 if (APPLE
     OR WIN32

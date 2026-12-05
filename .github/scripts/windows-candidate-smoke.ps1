@@ -14,6 +14,23 @@ foreach ($row in Get-Content -LiteralPath (Join-Path $artifact 'SHA256SUMS.txt')
 $test = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'elitegram-synthetic-upgrade')
 $env:APPDATA = (New-Item -ItemType Directory (Join-Path $test 'appdata')).FullName
 $env:LOCALAPPDATA = (New-Item -ItemType Directory (Join-Path $test 'localappdata')).FullName
+$candidate = Join-Path $artifact 'Elitegram.exe'
+if (Test-Path -LiteralPath (Join-Path $artifact 'Updater.exe')) {
+    throw 'The legacy Telegram updater must not ship in this candidate.'
+}
+$unsigned = Join-Path $test 'unsigned-update-fixture'
+Set-Content -LiteralPath $unsigned -Value 'This is not an authenticated Elitegram update.'
+$process = Start-Process -FilePath $candidate -ArgumentList ('-installupdate "' + $unsigned + '"') -WorkingDirectory $test.FullName -WindowStyle Hidden -PassThru
+try {
+    if (!$process.WaitForExit(10000)) {
+        $process.Kill()
+        $process.WaitForExit()
+        throw 'The legacy update entry point did not refuse the request.'
+    }
+    if ($process.ExitCode -ne 1) { throw 'Unexpected legacy update exit code.' }
+} finally {
+    $process.Dispose()
+}
 $profile = (New-Item -ItemType Directory (Join-Path $test 'profile')).FullName
 $zip = Join-Path $test 'baseline.zip'
 $url = 'https://github.com/SkyBotsDeveloper/Elitegram-Desktop/releases/download/v1.0.0/Elitegram-Desktop-v1.0.0-Windows-x64.zip'
@@ -59,10 +76,9 @@ function Invoke-Startup([string] $exe, [bool] $requireRead) {
 Invoke-Startup $baseline[0].FullName $false
 $keyPath = Join-Path $profile 'tdata/key_datas'
 $legacyHash = (Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash
-$candidate = Join-Path $artifact 'Elitegram.exe'
 Invoke-Startup $candidate $true
 if ((Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash -eq $legacyHash) {
     throw 'The fixture did not exercise a key file rewrite.'
 }
 Invoke-Startup $candidate $true
-'Checksums, startup, synthetic legacy key migration and candidate restart passed. Authenticated retention and account features require local acceptance.' >> $env:GITHUB_STEP_SUMMARY
+'Checksums, legacy updater refusal, startup, synthetic legacy key migration and candidate restart passed. Authenticated retention and account features require local acceptance.' >> $env:GITHUB_STEP_SUMMARY

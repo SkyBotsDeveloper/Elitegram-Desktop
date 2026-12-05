@@ -218,7 +218,7 @@ jobs:
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
             -D TDESKTOP_BUILD_UPDATE_TESTS=ON ^
-            -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
+            -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
       - name: Verify locally signed updater fixtures
         working-directory: TBuild/src
         shell: cmd
