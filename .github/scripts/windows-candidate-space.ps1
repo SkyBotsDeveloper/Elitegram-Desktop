@@ -9,7 +9,6 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64') 
 }
 $root = (Resolve-Path -LiteralPath (Join-Path $env:USERPROFILE 'TBuild')).Path
 $libs = Join-Path $root 'Libraries\win64'
-$source = Join-Path $root 'src'
 
 function Show-Space([string] $Label) {
     $drives = Get-PSDrive -PSProvider FileSystem | Where-Object Name -In 'C','D'
@@ -78,9 +77,9 @@ switch ($Phase) {
         }
     }
     'App' {
-        $drive = (Get-Item -LiteralPath $source).PSDrive.Name
+        $drive = [IO.Path]::GetPathRoot($env:ELITEGRAM_APP_BUILD).Substring(0, 1)
         Show-Space 'Before application build (minimum 16 GiB)'
-        if ((Get-PSDrive $drive).Free -lt 16GB) { throw 'Fewer than 16 GiB remain for application compilation and linking.' }
+        if ((Get-PSDrive $drive).Free -lt 16GB) { throw "Fewer than 16 GiB remain on ${drive}: for application compilation and linking." }
     }
 }
 Show-Space $Phase

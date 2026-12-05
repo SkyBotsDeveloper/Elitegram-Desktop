@@ -21,6 +21,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: '0'
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
+      ELITEGRAM_APP_BUILD: 'D:\eg-out'
       GIT_TERMINAL_PROMPT: '0'
       SKIP_DUMPSYMS: '0'
     steps:
@@ -164,11 +165,12 @@ jobs:
         shell: cmd
         run: |
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
-          cd Telegram
-          call configure.bat -G "Ninja Multi-Config" -D TDESKTOP_API_TEST=ON ^
+          call Telegram\configure.bat -G "Ninja Multi-Config" -B "%ELITEGRAM_APP_BUILD%" ^
+            -D CMAKE_OBJECT_PATH_MAX=220 -D TDESKTOP_API_TEST=ON ^
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
-          cmake --build ..\out --config Release --target Telegram --parallel 4
+          pwsh -NoProfile -File .github\scripts\windows-candidate-object-probe.ps1 || exit /b 1
+          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target Telegram --parallel 4
       - name: Package executable, updater and runtime files
         working-directory: TBuild/src
         shell: pwsh

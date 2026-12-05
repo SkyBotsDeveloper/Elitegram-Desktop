@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$build = (Resolve-Path 'out/Release').Path
+$build = (Resolve-Path -LiteralPath (Join-Path $env:ELITEGRAM_APP_BUILD 'Release')).Path
 $staging = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'elitegram-candidate-artifact')
 foreach ($name in 'Elitegram.exe', 'Updater.exe', 'modules/x64/d3d/d3dcompiler_47.dll') {
     if (!(Test-Path -LiteralPath (Join-Path $build $name) -PathType Leaf)) {
