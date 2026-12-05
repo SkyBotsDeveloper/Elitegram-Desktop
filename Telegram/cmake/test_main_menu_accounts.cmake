@@ -1,4 +1,4 @@
-add_executable(test_main_menu_accounts WIN32)
+add_executable(test_main_menu_accounts)
 init_target(test_main_menu_accounts "(tests)")
 
 target_include_directories(test_main_menu_accounts PRIVATE ${src_loc})

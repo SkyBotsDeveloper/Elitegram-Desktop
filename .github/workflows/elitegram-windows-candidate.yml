@@ -177,6 +177,8 @@ jobs:
             -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
             -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
       - name: Run synthetic account sidebar interaction tests
+        id: account-scroll
+        continue-on-error: true
         working-directory: TBuild/src
         shell: cmd
         run: |
@@ -187,9 +189,18 @@ jobs:
         if: success() || failure()
         with:
           name: Elitegram-Desktop-account-scroll-screenshots
-          path: ${{ runner.temp }}/elitegram-account-scroll
+          path: |
+            ${{ runner.temp }}/elitegram-account-scroll/accounts-*.png
+            ${{ runner.temp }}/elitegram-account-scroll/*.txt
           if-no-files-found: ignore
           retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: steps.account-scroll.outcome == 'failure'
+        with:
+          name: Elitegram-Desktop-account-scroll-fixture-debug
+          path: ${{ env.ELITEGRAM_APP_BUILD }}/Release/test_main_menu_accounts.exe
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Build optimized x64 test API candidate
         working-directory: TBuild/src
         shell: cmd
@@ -207,6 +218,10 @@ jobs:
           path: ${{ runner.temp }}/elitegram-candidate-artifact
           if-no-files-found: error
           retention-days: 14
+      - name: Require synthetic account sidebar tests to pass
+        if: steps.account-scroll.outcome != 'success'
+        shell: pwsh
+        run: throw 'The synthetic account sidebar test did not pass.'
 
   smoke:
     needs: build

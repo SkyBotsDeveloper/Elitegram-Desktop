@@ -79,6 +79,7 @@ void Run(not_null<Ui::RpWidget*> body) {
 	};
 
 	for (const auto count : { 1, 6, 7, 8, 25, 50, 100 }) {
+		qInfo() << "Begin synthetic rows:" << count;
 		auto frame = object_ptr<Ui::RpWidget>(body);
 		frame->setAutoFillBackground(true);
 		auto header = object_ptr<Ui::SettingsButton>(
@@ -241,7 +242,10 @@ void Run(not_null<Ui::RpWidget*> body) {
 			"accounts and Add expand together");
 		qInfo() << "Synthetic rows:" << count << "row height:" << rowHeight;
 	}
-	QCoreApplication::exit(failed ? 1 : 0);
+	qInfo() << "Account sidebar fixture complete. Failures:" << failed;
+	QTimer::singleShot(0, qApp, [=] {
+		QCoreApplication::exit(failed ? 1 : 0);
+	});
 }
 
 } // namespace
