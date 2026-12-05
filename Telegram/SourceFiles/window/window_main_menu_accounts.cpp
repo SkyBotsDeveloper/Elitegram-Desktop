@@ -13,18 +13,20 @@ MainMenuAccountsScroll::MainMenuAccountsScroll(
 	QWidget *parent,
 	const style::ScrollArea &st,
 	int rowHeight)
-: ScrollArea(parent, st)
-, _rowHeight(rowHeight) {
-	innerResizes() | rpl::on_next([=] {
+: RpWidget(parent)
+, _rowHeight(rowHeight)
+, _scroll(this, st) {
+	_scroll.innerResizes() | rpl::on_next([=] {
 		updateHeight();
 	}, lifetime());
 
-	setCustomWheelProcess([=](not_null<QWheelEvent*> event) {
+	_scroll.setCustomWheelProcess([=](not_null<QWheelEvent*> event) {
 		const auto delta = Ui::ScrollDeltaF(event);
-		if (!scrollTopMax() || std::abs(delta.y()) <= std::abs(delta.x())) {
+		if (!_scroll.scrollTopMax()
+			|| std::abs(delta.y()) <= std::abs(delta.x())) {
 			return false;
 		}
-		QCoreApplication::sendEvent(verticalScrollBar(), event.get());
+		QCoreApplication::sendEvent(_scroll.verticalScrollBar(), event.get());
 		event->accept();
 		return true;
 	});
@@ -33,7 +35,7 @@ MainMenuAccountsScroll::MainMenuAccountsScroll(
 			QWidget *,
 			QWidget *focused) {
 		if (focused && isAncestorOf(focused)) {
-			scrollToWidget(focused);
+			_scroll.scrollToWidget(focused);
 		}
 	});
 }
@@ -43,11 +45,19 @@ void MainMenuAccountsScroll::setAvailableHeight(int height) {
 	updateHeight();
 }
 
+not_null<Ui::ScrollArea*> MainMenuAccountsScroll::scroll() {
+	return &_scroll;
+}
+
 int MainMenuAccountsScroll::resizeGetHeight(int newWidth) {
-	if (const auto rows = static_cast<Ui::VerticalLayout*>(widget())) {
+	if (const auto rows = static_cast<Ui::VerticalLayout*>(_scroll.widget())) {
 		rows->resizeToWidth(newWidth);
 	}
 	return viewportHeight();
+}
+
+void MainMenuAccountsScroll::resizeEvent(QResizeEvent *e) {
+	_scroll.setGeometry(rect());
 }
 
 int MainMenuAccountsScroll::viewportHeight() const {
@@ -56,7 +66,8 @@ int MainMenuAccountsScroll::viewportHeight() const {
 		_availableHeight / _rowHeight,
 		1,
 		kMaxVisibleRows);
-	return widget() ? std::min(widget()->height(), visibleRows * _rowHeight) : 0;
+	const auto rows = _scroll.widget();
+	return rows ? std::min(rows->height(), visibleRows * _rowHeight) : 0;
 }
 
 void MainMenuAccountsScroll::updateHeight() {

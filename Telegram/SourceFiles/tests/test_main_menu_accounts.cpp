@@ -94,11 +94,12 @@ void Run(not_null<Ui::RpWidget*> body) {
 				layout,
 				object_ptr<Ui::VerticalLayout>(layout)));
 		const auto section = expanded->entity();
-		const auto accounts = section->add(
+		const auto accountViewport = section->add(
 			object_ptr<Window::MainMenuAccountsScroll>(
 				section,
 				st::defaultSolidScroll,
 				rowHeight));
+		const auto accounts = accountViewport->scroll().get();
 		const auto rows = accounts->setOwnedWidget(
 			object_ptr<Ui::VerticalLayout>(accounts));
 
@@ -124,7 +125,7 @@ void Run(not_null<Ui::RpWidget*> body) {
 				fixed + visibleRows * rowHeight);
 			frame->resize(width, height);
 			outer->setGeometry(0, cover, width, height - cover);
-			accounts->setAvailableHeight(height - fixed);
+			accountViewport->setAvailableHeight(height - fixed);
 			layout->resizeToWidth(width);
 			Wait();
 		};

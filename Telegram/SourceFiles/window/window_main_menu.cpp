@@ -618,7 +618,10 @@ void MainMenu::setupAccounts() {
 		inner,
 		st::defaultSolidScroll,
 		rowHeight));
-	auto events = Settings::SetupAccounts(inner, _controller, scroll);
+	auto events = Settings::SetupAccounts(
+		inner,
+		_controller,
+		scroll->scroll());
 	inner->add(object_ptr<Ui::FixedHeightWidget>(inner, st::mainMenuSkip));
 
 	rpl::combine(
