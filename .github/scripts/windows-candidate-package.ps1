@@ -18,6 +18,9 @@ Copy-Item -LiteralPath 'LICENSE','LEGAL' -Destination $staging
     "Source: $env:GITHUB_SHA"
     'Windows x64, optimized Release configuration. Unsigned synthetic test candidate.'
     'Built with the upstream test API. Use only disposable profiles without authenticated sessions.'
+    if ($env:ELITEGRAM_CANDIDATE_NO_PDB -eq '1') {
+        'The test executable was linked without a PDB after MSVC LNK1102.'
+    }
 ) | Set-Content -LiteralPath (Join-Path $staging 'BUILD.txt') -Encoding utf8
 Get-ChildItem -LiteralPath $staging -Recurse -File | Sort-Object FullName | ForEach-Object {
     $relative = [IO.Path]::GetRelativePath($staging.FullName, $_.FullName).Replace('\','/')

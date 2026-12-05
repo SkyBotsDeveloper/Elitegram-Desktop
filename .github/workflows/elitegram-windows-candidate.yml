@@ -156,6 +156,12 @@ jobs:
             TBuild/Libraries/win64
             TBuild/ThirdParty
           key: ${{ steps.toolchain.outputs.key }}
+      - name: Reserve paging space for the x64 linker
+        uses: al-cheb/configure-pagefile-action@9b6da52fb72a3c6147c1aad2df22d8d905681adc
+        with:
+          minimum-size: 32GB
+          maximum-size: 32GB
+          disk-root: 'D:'
       - name: Check space for the application compile and link
         working-directory: TBuild/src
         shell: pwsh
@@ -170,7 +176,7 @@ jobs:
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-object-probe.ps1 || exit /b 1
-          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target Telegram --parallel 4 -- -k 0
+          pwsh -NoProfile -File .github\scripts\windows-candidate-build.ps1
       - name: Package executable, updater and runtime files
         working-directory: TBuild/src
         shell: pwsh
