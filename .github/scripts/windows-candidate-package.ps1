@@ -7,7 +7,9 @@ foreach ($name in 'Elitegram.exe', 'Updater.exe', 'modules/x64/d3d/d3dcompiler_4
     }
 }
 $version = (Get-Item -LiteralPath (Join-Path $build 'Elitegram.exe')).VersionInfo
-if ($version.ProductName -ne 'Elitegram Desktop' -or $version.FileVersion -notmatch '^7\.4\.7(?:\.0)?$') {
+if ($version.ProductName -ne 'Elitegram Desktop' -or
+    $version.FileVersion -notmatch '^7\.5\.1(?:\.0)?$' -or
+    $version.ProductVersion -notmatch '^1\.1\.0(?:\.0)?$') {
     throw 'Unexpected application brand or version.'
 }
 Copy-Item -LiteralPath @((Join-Path $build 'Elitegram.exe'), (Join-Path $build 'Updater.exe')) -Destination $staging
@@ -16,6 +18,7 @@ Copy-Item -LiteralPath (Join-Path $build 'modules') -Destination $staging -Recur
 Copy-Item -LiteralPath 'LICENSE','LEGAL' -Destination $staging
 @(
     "Source: $env:GITHUB_SHA"
+    'Elitegram Desktop 1.1.0 candidate, based on Telegram Desktop 7.5.1.'
     'Windows x64, optimized Release configuration. Unsigned synthetic test candidate.'
     'Built with the upstream test API. Use only disposable profiles without authenticated sessions.'
     if ($env:ELITEGRAM_CANDIDATE_NO_PDB -eq '1') {

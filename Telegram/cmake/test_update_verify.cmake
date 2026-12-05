@@ -20,6 +20,8 @@ PRIVATE
     core/update_keys.h
     core/update_verify.cpp
     core/update_verify.h
+    elitegram/elitegram_update_manifest.cpp
+    elitegram/elitegram_update_manifest.h
     tests/test_update_verify.cpp
 )
 

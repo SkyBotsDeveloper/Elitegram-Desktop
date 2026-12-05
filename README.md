@@ -18,7 +18,7 @@ The official Windows package is published on the [releases page](https://github.
 
 ## Build from source
 
-This repository derives from official Telegram Desktop v7.2.9 at commit `fb2e33209517e1a34637d837bfadb3783f2fd59c`. Follow the upstream [Windows build instructions](docs/building-win.md) and initialize the repository's submodules. A custom Telegram client needs its own Telegram API ID and hash; provide them through a local, untracked environment or configure mechanism. Never commit them. The project release number is separate from Telegram Desktop's internal base version.
+This candidate uses Telegram Desktop v7.5.1 at commit `ba156448df18114601c1ede75cfc7a654a553ed1`. Follow the upstream [Windows build instructions](docs/building-win.md). After initializing the submodules, run `python Telegram/build/apply_elitegram_audio.py` before configuring. Provide the Telegram API ID and hash through local untracked configuration. The Elitegram release number and Telegram base version are separate.
 
 ## Privacy and transparency
 

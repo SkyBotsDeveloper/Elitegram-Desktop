@@ -8,14 +8,31 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: elitegram-windows-candidate
   cancel-in-progress: false
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Validate candidate source shape
+        run: |
+          git diff --check HEAD^ HEAD
+          test "$(git ls-tree -r --name-only HEAD .github/workflows)" = .github/workflows/elitegram-windows-candidate.yml
+          python -m py_compile Telegram/build/apply_elitegram_audio.py
   build:
-    if: github.repository == 'SkyBotsDeveloper/Elitegram-Desktop' && github.ref == 'refs/heads/ci/elitegram-v7.4.7'
+    needs: validate
+    if: >-
+      github.repository == 'SkyBotsDeveloper/Elitegram-Desktop' &&
+      github.ref == 'refs/heads/ci/elitegram-v7.4.7' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Build Desktop candidate'))
     runs-on: windows-2025
     timeout-minutes: 350
     env:
@@ -24,6 +41,8 @@ jobs:
       ELITEGRAM_APP_BUILD: 'D:\eg-out'
       GIT_TERMINAL_PROMPT: '0'
       SKIP_DUMPSYMS: '0'
+      SCCACHE_DIR: 'D:\eg-ccache'
+      SCCACHE_CACHE_SIZE: '768M'
     steps:
       - name: Set up the upstream Windows build volume
         shell: pwsh
@@ -78,6 +97,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.10'
+      - name: Apply pinned Elitegram audio changes
+        working-directory: TBuild/src
+        run: python Telegram/build/apply_elitegram_audio.py
       - name: Check toolchain and reclaim hosted runner space
         id: toolchain
         working-directory: TBuild/src
@@ -93,6 +115,7 @@ jobs:
           key: ${{ steps.toolchain.outputs.key }}
           restore-keys: |
             ${{ steps.toolchain.outputs.key }}-partial-
+            elitegram-windows-x64-84963E01980B451BED3331C57FBC5083CF12B06CDD4CC0DFC713787BE0558DA8-qt-release-AC17506F615A2B06
             ${{ steps.toolchain.outputs.legacy-key }}-partial-47066880525-1
       - name: Validate restored layout and reclaim intermediate files
         working-directory: TBuild/src
@@ -145,6 +168,7 @@ jobs:
             -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' \
             -o -path '*/qt6_windows7/*' -o -path '*/nv-codec-headers/*' -o -path '*/tlottie/*' \
             -o -path '*/wallet-engine/*' -o -path '*/tdesktop_rust/src/*' -o -path '*/tdesktop_rust/Cargo.*' \
+            -o -path '*/tinyasr/*' -o -path '*/tinylid/*' -o -path '*/tmath/*' -o -path '*/tmarkdown/*' \
             -o -path '*/src/wallet_engine/*' ')' -type f ')' -o -empty ')' -delete
           df -h .
       - name: Save prepared dependencies before compiling
@@ -166,6 +190,22 @@ jobs:
         working-directory: TBuild/src
         shell: pwsh
         run: .github/scripts/windows-candidate-space.ps1 App
+      - name: Install pinned sccache and select prior application cache
+        id: compiler-cache
+        working-directory: TBuild/src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: .github/scripts/windows-candidate-compiler-cache.ps1
+      - name: Restore bounded application cache outside dependency cache quota
+        if: steps.compiler-cache.outputs.run != ''
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: Elitegram-MSVC-cache-v1
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.compiler-cache.outputs.run }}
+          path: ${{ env.SCCACHE_DIR }}
       - name: Configure optimized x64 test API candidate
         working-directory: TBuild/src
         shell: cmd
@@ -173,9 +213,19 @@ jobs:
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           call Telegram\configure.bat -G "Ninja Multi-Config" -B "%ELITEGRAM_APP_BUILD%" ^
             -D CMAKE_OBJECT_PATH_MAX=220 -D TDESKTOP_API_TEST=ON ^
+            -D CMAKE_CXX_COMPILER_LAUNCHER="%ELITEGRAM_SCCACHE%" ^
+            -D CMAKE_C_COMPILER_LAUNCHER="%ELITEGRAM_SCCACHE%" ^
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
+            -D TDESKTOP_BUILD_UPDATE_TESTS=ON ^
             -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
+      - name: Verify locally signed updater fixtures
+        working-directory: TBuild/src
+        shell: cmd
+        run: |
+          call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target test_update_verify --parallel 4 || exit /b 1
+          "%ELITEGRAM_APP_BUILD%\Release\test_update_verify.exe"
       - name: Run synthetic account sidebar interaction tests
         id: account-scroll
         continue-on-error: true
@@ -208,13 +258,33 @@ jobs:
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-object-probe.ps1 || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-build.ps1
+      - name: Report compiler-cache statistics and size
+        if: always() && steps.compiler-cache.outcome == 'success'
+        id: cache-size
+        shell: pwsh
+        run: |
+          & $env:ELITEGRAM_SCCACHE --show-stats
+          & $env:ELITEGRAM_SCCACHE --stop-server
+          $bytes = if (Test-Path -LiteralPath $env:SCCACHE_DIR -PathType Container) {
+            (Get-ChildItem -LiteralPath $env:SCCACHE_DIR -Recurse -File | Measure-Object Length -Sum).Sum
+          } else { 0 }
+          "Application compiler cache: $bytes bytes" >> $env:GITHUB_STEP_SUMMARY
+          if ($bytes -gt 0 -and $bytes -le 800MB) { 'save=true' >> $env:GITHUB_OUTPUT }
+      - name: Save bounded application cache as a short-lived artifact
+        if: success() && steps.cache-size.outputs.save == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Elitegram-MSVC-cache-v1
+          path: ${{ env.SCCACHE_DIR }}
+          compression-level: 0
+          retention-days: 2
       - name: Package executable, updater and runtime files
         working-directory: TBuild/src
         shell: pwsh
         run: .github/scripts/windows-candidate-package.ps1
       - uses: actions/upload-artifact@v6
         with:
-          name: Elitegram-Desktop-v7.4.7-Windows-x64-test-api
+          name: Elitegram-Desktop-v1.1.0-Telegram-v7.5.1-Windows-x64-test-api
           path: ${{ runner.temp }}/elitegram-candidate-artifact
           if-no-files-found: error
           retention-days: 14
@@ -233,7 +303,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: Elitegram-Desktop-v7.4.7-Windows-x64-test-api
+          name: Elitegram-Desktop-v1.1.0-Telegram-v7.5.1-Windows-x64-test-api
           path: ${{ runner.temp }}/elitegram-candidate-artifact
       - name: Check startup and migration from an empty v1.0.0 profile
         shell: pwsh

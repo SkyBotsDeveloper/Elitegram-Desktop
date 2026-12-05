@@ -297,10 +297,9 @@ void TopBar::initControls() {
 				_show->showToast(
 					tr::lng_group_call_force_muted_sub(tr::now));
 			} else {
-				const auto muted = group->muted() != MuteState::Muted;
-				group->setMutedAndUpdate(muted
-					? MuteState::Muted
-					: MuteState::Active);
+				group->setMutedAndUpdate((group->muted() == MuteState::Muted)
+					? MuteState::Active
+					: MuteState::Muted);
 			}
 		}
 	});
@@ -316,6 +315,7 @@ void TopBar::initControls() {
 			GroupCall::InstanceState::Connected,
 			_call ? TimeId(0) : _groupCall->scheduleDate()));
 	using namespace rpl::mappers;
+	const auto transition = GroupCall::InstanceState::TransitionToRtc;
 	auto muted = _call
 		? rpl::combine(
 			_call->mutedValue() | rpl::map(mapToState),
@@ -329,8 +329,8 @@ void TopBar::initControls() {
 				| rpl::type_erased),
 			rpl::single(
 				_groupCall->instanceState()
-			) | rpl::then(_groupCall->instanceStateValue() | rpl::filter(
-				_1 != GroupCall::InstanceState::TransitionToRtc)),
+			) | rpl::then(_groupCall->instanceStateValue(
+			) | rpl::filter(_1 != transition)),
 			rpl::single(
 				_groupCall->scheduleDate()
 			) | rpl::then(_groupCall->real(

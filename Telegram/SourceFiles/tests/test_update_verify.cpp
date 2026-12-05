@@ -11,7 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/update_keys.h"
 #include "core/update_verify.h"
+#include "elitegram/elitegram_update_manifest.h"
 
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -364,6 +366,54 @@ int main(int argc, char *argv[]) {
 	auto rogue = MakeTestKey("cp-test", false); // same id, different key
 	Check(!root.x.isEmpty() && !rc.x.isEmpty() && !rc.y.isEmpty(),
 		"test key generation");
+
+	{
+		const auto digest = QCryptographicHash::hash(
+			payload,
+			QCryptographicHash::Sha256);
+		auto json = QJsonObject{
+			{ "format", 1 },
+			{ "project", "SkyBotsDeveloper/Elitegram-Desktop" },
+			{ "channel", "stable" },
+			{ "target", "windows-x64" },
+			{ "version", "1.2.0" },
+			{ "issued", double(kNow - 1) },
+			{ "expires", double(kNow + 600) },
+			{ "size", double(payload.size()) },
+			{ "sha256", QString::fromLatin1(digest.toHex()) },
+			{ "notes", "Isolated fixture" },
+		};
+		const auto encode = [&] {
+			return QJsonDocument(json).toJson(QJsonDocument::Compact);
+		};
+		using namespace Elitegram::Updates;
+		const auto body = encode();
+		const auto signature = SignWith(root, body);
+		const auto verify = [&](const QByteArray &data, const QByteArray &sig,
+				QString version = QStringLiteral("1.1.0")) {
+			return VerifyRelease(data, sig, root.x, version, kNow);
+		};
+		const auto release = verify(body, signature);
+		Check(release && MatchesPackage(*release, digest, payload.size()),
+			"Elitegram signed stable release and payload accepted");
+		Check(release && !MatchesPackage(*release, QByteArray(32, '\0'), payload.size()),
+			"Elitegram mismatched checksum rejected");
+		Check(release && !MatchesPackage(*release, digest, payload.size() - 1),
+			"Elitegram interrupted payload rejected");
+		Check(!verify(body, {}), "Elitegram unsigned release rejected");
+		Check(!verify(body, SignWith(rl, body)), "Elitegram foreign signer rejected");
+		Check(!verify(body + ' ', signature), "Elitegram modified manifest rejected");
+		Check(!verify(body, signature, QStringLiteral("1.2.0")), "Elitegram current version rejected");
+		Check(!verify(body, signature, QStringLiteral("1.3.0")), "Elitegram downgrade rejected");
+		json.insert(QStringLiteral("project"), QStringLiteral("telegramdesktop/tdesktop"));
+		Check(!verify(encode(), SignWith(root, encode())), "Elitegram foreign project rejected");
+		json.insert(QStringLiteral("project"), QStringLiteral("SkyBotsDeveloper/Elitegram-Desktop"));
+		json.insert(QStringLiteral("target"), QStringLiteral("windows-arm64"));
+		Check(!verify(encode(), SignWith(root, encode())), "Elitegram other platform rejected");
+		json.insert(QStringLiteral("target"), QStringLiteral("windows-x64"));
+		json.insert(QStringLiteral("expires"), double(kNow));
+		Check(!verify(encode(), SignWith(root, encode())), "Elitegram expired release rejected");
+	}
 
 	const auto rootPem = PublicPem(root.pair.get());
 	Check(!rootPem.isEmpty(), "root public pem");

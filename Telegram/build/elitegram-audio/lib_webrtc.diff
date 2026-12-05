@@ -1,0 +1,205 @@
+diff --git a/webrtc/details/webrtc_openal_adm.cpp b/webrtc/details/webrtc_openal_adm.cpp
+index 6071614..f07d144 100644
+--- a/webrtc/details/webrtc_openal_adm.cpp
++++ b/webrtc/details/webrtc_openal_adm.cpp
+@@ -391,6 +391,8 @@ std::invoke_result_t<Callback> AudioDeviceOpenAL::sync(Callback &&callback) {
+ 
+ AudioDeviceOpenAL::AudioDeviceOpenAL(
+-	webrtc::TaskQueueFactory *taskQueueFactory)
++	webrtc::TaskQueueFactory *taskQueueFactory,
++	CaptureProcessor processor)
+ : _audioDeviceBuffer(webrtc::CreateEnvironment(taskQueueFactory))
++, _captureProcessor(std::move(processor))
+ , _deviceResolvedIds(std::make_shared<DeviceResolvedIds>()) {
+ 	_audioDeviceBuffer.SetRecordingSampleRate(kRecordingFrequency);
+@@ -879,4 +881,12 @@ bool AudioDeviceOpenAL::processRecordedPart(bool firstInCycle) {
+ 		return false;
+ 	}
++	if (_captureProcessor && !_loopbackOnly
++		&& _recordingChannels == kRecordingChannelsMono) {
++		_captureProcessor(
++			reinterpret_cast<int16_t*>(_data->recordedSamples.data()),
++			kRecordingPart,
++			kRecordingFrequency,
++			_recordingChannels);
++	}
+ #ifdef WEBRTC_LINUX
+ 	if (_recordingLoopback
+diff --git a/webrtc/details/webrtc_openal_adm.h b/webrtc/details/webrtc_openal_adm.h
+index dc4eee2..dc0a61b 100644
+--- a/webrtc/details/webrtc_openal_adm.h
++++ b/webrtc/details/webrtc_openal_adm.h
+@@ -8,4 +8,5 @@
+ 
+ #include "webrtc/webrtc_device_common.h"
++#include "webrtc/webrtc_create_adm.h"
+ 
+ #include <api/scoped_refptr.h>
+@@ -36,5 +37,7 @@ struct DeviceResolvedIds {
+ class AudioDeviceOpenAL : public webrtc::AudioDeviceModule {
+ public:
+-	explicit AudioDeviceOpenAL(webrtc::TaskQueueFactory *taskQueueFactory);
++	explicit AudioDeviceOpenAL(
++		webrtc::TaskQueueFactory *taskQueueFactory,
++		CaptureProcessor processor = {});
+ 	~AudioDeviceOpenAL();
+ 
+@@ -188,4 +191,5 @@ private:
+ 	webrtc::Thread *_thread = nullptr;
+ 	webrtc::AudioDeviceBuffer _audioDeviceBuffer;
++	CaptureProcessor _captureProcessor;
+ 	std::unique_ptr<Data> _data;
+ 
+diff --git a/webrtc/webrtc_create_adm.cpp b/webrtc/webrtc_create_adm.cpp
+index 31c0987..df64f14 100644
+--- a/webrtc/webrtc_create_adm.cpp
++++ b/webrtc/webrtc_create_adm.cpp
+@@ -10,6 +10,10 @@
+ 
+ #include <api/make_ref_counted.h>
++#include <api/task_queue/default_task_queue_factory.h>
++#include <modules/audio_device/include/audio_device.h>
++#include <modules/audio_device/include/audio_device_defines.h>
+ #include <modules/audio_device/include/audio_device_factory.h>
+ 
++
+ #ifdef WEBRTC_WIN
+ #include "webrtc/platform/win/webrtc_loopback_adm_win.h"
+@@ -24,7 +28,8 @@ namespace Webrtc {
+ AudioDeviceModulePtr CreateAudioDeviceModule(
+ 		webrtc::TaskQueueFactory *factory,
+-		Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback) {
++		Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
++		CaptureProcessor processor) {
+ 	auto result = webrtc::make_ref_counted<details::AudioDeviceOpenAL>(
+-		factory);
++		factory, std::move(processor));
+ 	if (!result || result->Init() != 0) {
+ 		return nullptr;
+@@ -35,8 +40,9 @@ AudioDeviceModulePtr CreateAudioDeviceModule(
+ 
+ auto AudioDeviceModuleCreator(
+-	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback)
++	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
++	CaptureProcessor processor)
+ -> std::function<AudioDeviceModulePtr(webrtc::TaskQueueFactory*)> {
+ 	return [=](webrtc::TaskQueueFactory *factory) {
+-		return CreateAudioDeviceModule(factory, saveSetDeviceIdCallback);
++		return CreateAudioDeviceModule(factory, saveSetDeviceIdCallback, processor);
+ 	};
+ }
+@@ -83,3 +89,65 @@ bool LoopbackAudioCaptureSupported() {
+ }
+ 
++class LoopbackAudioTap::Impl final : public webrtc::AudioTransport {
++public:
++	explicit Impl(Callback callback) : _callback(std::move(callback)) {}
++	~Impl() { stop(); }
++
++	bool start() {
++		if (_adm) return true;
++		_factory = webrtc::CreateDefaultTaskQueueFactory();
++		_adm = CreateLoopbackAudioDeviceModule(_factory.get());
++		if (!_adm || _adm->RegisterAudioCallback(this) != 0
++			|| _adm->InitRecording() != 0
++			|| _adm->StartRecording() != 0) {
++			stop();
++			return false;
++		}
++		return true;
++	}
++	void stop() {
++		if (_adm) {
++			_adm->StopRecording();
++			_adm->RegisterAudioCallback(nullptr);
++			_adm->Terminate();
++			_adm = nullptr;
++		}
++		_factory.reset(); // The ADM is gone before its factory.
++	}
++
++private:
++	int32_t RecordedDataIsAvailable(
++			const void *samples, size_t frames, size_t bytesPerSample,
++			size_t channels, uint32_t rate, uint32_t, int32_t,
++			uint32_t micLevel, bool, uint32_t &newMicLevel) override {
++		newMicLevel = micLevel;
++		_callback(static_cast<const int16_t*>(samples), frames,
++			bytesPerSample, channels, rate);
++		return 0;
++	}
++	int32_t NeedMorePlayData(
++			size_t, size_t, size_t,
++			uint32_t, void *, size_t &out,
++			int64_t *, int64_t *) override {
++		out = 0; // Capture-only tap, like AudioInputTester.
++		return 0;
++	}
++	void PullRenderData(int, int, size_t, size_t, void *,
++			int64_t *, int64_t *) override {}
++
++	Callback _callback;
++	std::unique_ptr<webrtc::TaskQueueFactory> _factory;
++	AudioDeviceModulePtr _adm;
++};
++
++LoopbackAudioTap::LoopbackAudioTap(Callback callback)
++: _impl(std::make_unique<Impl>(std::move(callback))) {
++}
++
++LoopbackAudioTap::~LoopbackAudioTap() = default;
++
++bool LoopbackAudioTap::start() { return _impl->start(); }
++
++void LoopbackAudioTap::stop() { _impl->stop(); }
++
+ } // namespace Webrtc
+diff --git a/webrtc/webrtc_create_adm.h b/webrtc/webrtc_create_adm.h
+index 0c7035f..51fa9e4 100644
+--- a/webrtc/webrtc_create_adm.h
++++ b/webrtc/webrtc_create_adm.h
+@@ -8,4 +8,7 @@
+ 
+ #include <functional>
++#include <cstdint>
++#include <cstddef>
++#include <memory>
+ 
+ namespace webrtc {
+@@ -21,10 +24,14 @@ struct DeviceResolvedId;
+ 
+ using AudioDeviceModulePtr = webrtc::scoped_refptr<webrtc::AudioDeviceModule>;
++// Runs on the ADM capture thread, immediately before delivery to WebRTC.
++using CaptureProcessor = std::function<void(int16_t*, int, int, int)>;
+ AudioDeviceModulePtr CreateAudioDeviceModule(
+ 	webrtc::TaskQueueFactory* factory,
+-	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback);
++	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
++	CaptureProcessor processor = {});
+ 
+ auto AudioDeviceModuleCreator(
+-	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback)
++	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
++	CaptureProcessor processor = {})
+ -> std::function<AudioDeviceModulePtr(webrtc::TaskQueueFactory*)>;
+ 
+@@ -36,3 +43,19 @@ auto LoopbackAudioDeviceModuleCreator()
+ -> std::function<AudioDeviceModulePtr(webrtc::TaskQueueFactory*)>;
+ 
++// Owns both the existing loopback ADM and its task-queue factory. The callback
++// runs on the loopback capture thread and must not block.
++class LoopbackAudioTap final {
++public:
++	using Callback = std::function<void(
++		const int16_t*, size_t, size_t, size_t, uint32_t)>;
++	explicit LoopbackAudioTap(Callback callback);
++	~LoopbackAudioTap();
++	[[nodiscard]] bool start();
++	void stop();
++
++private:
++	class Impl;
++	std::unique_ptr<Impl> _impl;
++};
++
+ } // namespace Webrtc

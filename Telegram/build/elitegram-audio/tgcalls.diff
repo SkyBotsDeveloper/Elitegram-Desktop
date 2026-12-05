@@ -1,0 +1,129 @@
+diff --git a/tgcalls/group/GroupInstanceCustomImpl.cpp b/tgcalls/group/GroupInstanceCustomImpl.cpp
+index 2cdfb43..dbe6617 100644
+--- a/tgcalls/group/GroupInstanceCustomImpl.cpp
++++ b/tgcalls/group/GroupInstanceCustomImpl.cpp
+@@ -2996,4 +2996,10 @@ public:
+     }
+ 
++    void setNoMicBlinkActivityMask(bool enabled) {
++        _networkManager->perform([enabled](GroupNetworkManager *networkManager) {
++            networkManager->setNoMicBlinkActivityMask(enabled);
++        });
++    }
++
+     void onUpdatedIsMuted() {
+         if (_outgoingAudioChannel) {
+@@ -3639,4 +3645,10 @@ void GroupInstanceCustomImpl::setIsMuted(bool isMuted) {
+ }
+ 
++void GroupInstanceCustomImpl::setNoMicBlinkActivityMask(bool enabled) {
++    _internal->perform([enabled](GroupInstanceCustomInternal *internal) {
++        internal->setNoMicBlinkActivityMask(enabled);
++    });
++}
++
+ void GroupInstanceCustomImpl::setIsNoiseSuppressionEnabled(bool isNoiseSuppressionEnabled) {
+     _internal->perform([isNoiseSuppressionEnabled](GroupInstanceCustomInternal *internal) {
+diff --git a/tgcalls/group/GroupInstanceCustomImpl.h b/tgcalls/group/GroupInstanceCustomImpl.h
+index 240cdef..39fed22 100644
+--- a/tgcalls/group/GroupInstanceCustomImpl.h
++++ b/tgcalls/group/GroupInstanceCustomImpl.h
+@@ -33,4 +33,5 @@ public:
+ 
+     void setIsMuted(bool isMuted);
++    void setNoMicBlinkActivityMask(bool enabled) override;
+     void setIsNoiseSuppressionEnabled(bool isNoiseSuppressionEnabled);
+     void setVideoCapture(std::shared_ptr<VideoCaptureInterface> videoCapture);
+diff --git a/tgcalls/group/GroupInstanceImpl.h b/tgcalls/group/GroupInstanceImpl.h
+index 1b811bf..b5be52b 100644
+--- a/tgcalls/group/GroupInstanceImpl.h
++++ b/tgcalls/group/GroupInstanceImpl.h
+@@ -219,4 +219,5 @@ public:
+ 
+     virtual void setIsMuted(bool isMuted) = 0;
++    virtual void setNoMicBlinkActivityMask(bool) {}
+     virtual void setIsNoiseSuppressionEnabled(bool isNoiseSuppressionEnabled) = 0;
+     virtual void setVideoCapture(std::shared_ptr<VideoCaptureInterface> videoCapture) = 0;
+diff --git a/tgcalls/group/GroupNetworkManager.cpp b/tgcalls/group/GroupNetworkManager.cpp
+index f405abd..a03b03a 100644
+--- a/tgcalls/group/GroupNetworkManager.cpp
++++ b/tgcalls/group/GroupNetworkManager.cpp
+@@ -37,5 +37,5 @@ enum {
+ };
+ 
+-static void updateHeaderWithVoiceActivity(webrtc::CopyOnWriteBuffer *packet, const uint8_t* ptrRTPDataExtensionEnd, const uint8_t* ptr, bool voiceActivity, bool zeroAudioLevel) {
++static void updateHeaderWithVoiceActivity(webrtc::CopyOnWriteBuffer *packet, const uint8_t* ptrRTPDataExtensionEnd, const uint8_t* ptr, bool voiceActivity, bool zeroAudioLevel, bool noMicBlinkActivityMask) {
+     while (ptrRTPDataExtensionEnd - ptr > 0) {
+         //  0
+@@ -70,4 +70,9 @@ static void updateHeaderWithVoiceActivity(webrtc::CopyOnWriteBuffer *packet, con
+ 
+         if (id == 1) { // kAudioLevelUri
++            if (noMicBlinkActivityMask) {
++                const ptrdiff_t byteOffset = ptr - packet->data();
++                packet->MutableData()[byteOffset] = 0x69;
++                return;
++            }
+             uint8_t audioLevel = ptr[0] & 0x7f;
+             if (zeroAudioLevel) {
+@@ -142,5 +147,5 @@ static void readHeaderVoiceActivity(const uint8_t* ptrRTPDataExtensionEnd, const
+ 
+ 
+-static void maybeUpdateRtpVoiceActivity(webrtc::CopyOnWriteBuffer *packet, bool voiceActivity, bool zeroAudioLevel) {
++static void maybeUpdateRtpVoiceActivity(webrtc::CopyOnWriteBuffer *packet, bool voiceActivity, bool zeroAudioLevel, bool noMicBlinkActivityMask) {
+     const uint8_t *_ptrRTPDataBegin = packet->data();
+     const uint8_t *_ptrRTPDataEnd = packet->data() + packet->size();
+@@ -212,5 +217,5 @@ static void maybeUpdateRtpVoiceActivity(webrtc::CopyOnWriteBuffer *packet, bool
+       if (definedByProfile == kRtpOneByteHeaderExtensionId) {
+           const uint8_t* ptrRTPDataExtensionEnd = ptr + XLen;
+-          updateHeaderWithVoiceActivity(packet, ptrRTPDataExtensionEnd, ptr, voiceActivity, zeroAudioLevel);
++          updateHeaderWithVoiceActivity(packet, ptrRTPDataExtensionEnd, ptr, voiceActivity, zeroAudioLevel, noMicBlinkActivityMask);
+       }
+     }
+@@ -298,4 +303,5 @@ class WrappedDtlsSrtpTransport : public webrtc::DtlsSrtpTransport {
+ public:
+     bool _voiceActivity = false;
++    bool _noMicBlinkActivityMask = false;
+ 
+ public:
+@@ -310,5 +316,5 @@ public:
+ 
+     bool SendRtpPacket(webrtc::CopyOnWriteBuffer *packet, const webrtc::AsyncSocketPacketOptions& options, int flags) override {
+-        maybeUpdateRtpVoiceActivity(packet, _voiceActivity, _zeroAudioLevel);
++        maybeUpdateRtpVoiceActivity(packet, _voiceActivity, _zeroAudioLevel, _noMicBlinkActivityMask);
+         return webrtc::DtlsSrtpTransport::SendRtpPacket(packet, options, flags);
+     }
+@@ -561,6 +567,16 @@ void GroupNetworkManager::sendDataChannelMessage(std::string const &message) {
+ 
+ void GroupNetworkManager::setOutgoingVoiceActivity(bool isSpeech) {
++    _lastOutgoingVoiceActivity = isSpeech;
++    if (_dtlsSrtpTransport) {
++        ((WrappedDtlsSrtpTransport *)_dtlsSrtpTransport.get())->_voiceActivity = isSpeech && !_noMicBlinkActivityMask;
++    }
++}
++
++void GroupNetworkManager::setNoMicBlinkActivityMask(bool enabled) {
++    _noMicBlinkActivityMask = enabled;
+     if (_dtlsSrtpTransport) {
+-        ((WrappedDtlsSrtpTransport *)_dtlsSrtpTransport.get())->_voiceActivity = isSpeech;
++        auto *transport = (WrappedDtlsSrtpTransport *)_dtlsSrtpTransport.get();
++        transport->_noMicBlinkActivityMask = enabled;
++        transport->_voiceActivity = _lastOutgoingVoiceActivity && !enabled;
+     }
+ }
+diff --git a/tgcalls/group/GroupNetworkManager.h b/tgcalls/group/GroupNetworkManager.h
+index e9c1f37..1803b4c 100644
+--- a/tgcalls/group/GroupNetworkManager.h
++++ b/tgcalls/group/GroupNetworkManager.h
+@@ -82,4 +82,5 @@ public:
+ 
+     void setOutgoingVoiceActivity(bool isSpeech);
++    void setNoMicBlinkActivityMask(bool enabled);
+ 
+     webrtc::RtpTransport *getRtpTransport();
+@@ -111,4 +112,6 @@ private:
+     std::function<void(uint32_t, uint8_t, bool)> _audioActivityUpdated;
+     bool _zeroAudioLevel = false;
++    bool _noMicBlinkActivityMask = false;
++    bool _lastOutgoingVoiceActivity = false;
+     std::function<void(uint32_t)> _anyActivityUpdated;
+ 

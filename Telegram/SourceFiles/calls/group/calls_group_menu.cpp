@@ -42,9 +42,6 @@ public:
 		not_null<PeerData*> peer,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -57,7 +54,6 @@ private:
 	void prepare();
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const not_null<PeerData*> _peer;
 	Ui::PeerUserpicView _userpicView;
@@ -79,9 +75,6 @@ public:
 		rpl::producer<TimeId> startAtValues,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -95,7 +88,6 @@ private:
 	void refreshElapsedText();
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	TimeId _startAt = 0;
 	crl::time _startedAt = 0;
@@ -122,7 +114,6 @@ JoinAsAction::JoinAsAction(
 	not_null<PeerData*> peer,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(new QAction(parent))
 , _st(st)
 , _peer(peer)
 , _height(st::groupCallJoinAsPadding.top()
@@ -205,14 +196,6 @@ void JoinAsAction::prepare() {
 	}, lifetime());
 }
 
-bool JoinAsAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> JoinAsAction::action() const {
-	return _dummyAction;
-}
-
 QPoint JoinAsAction::prepareRippleStartPosition() const {
 	return mapFromGlobal(QCursor::pos());
 }
@@ -242,7 +225,6 @@ RecordingAction::RecordingAction(
 	rpl::producer<TimeId> startAtValues,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(new QAction(parent))
 , _st(st)
 , _refreshTimer([=] { refreshElapsedText(); })
 , _smallHeight(st.itemPadding.top()
@@ -351,14 +333,6 @@ void RecordingAction::prepare(rpl::producer<QString> text) {
 		_textWidth = w - padding.left() - padding.right();
 		update();
 	}, lifetime());
-}
-
-bool RecordingAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> RecordingAction::action() const {
-	return _dummyAction;
 }
 
 QPoint RecordingAction::prepareRippleStartPosition() const {
@@ -628,10 +602,8 @@ base::unique_qptr<Ui::Menu::ItemBase> MakeAttentionAction(
 	return base::make_unique_q<Ui::Menu::Action>(
 		menu,
 		st::groupCallFinishMenu,
-		Ui::Menu::CreateAction(
-			menu,
-			text,
-			std::move(callback)),
+		text,
+		std::move(callback),
 		nullptr,
 		nullptr);
 

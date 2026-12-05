@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/update_checker.h"
 #include "data/data_auto_download.h"
 #include "data/data_session.h"
+#include "elitegram/elitegram_updates.h"
 #include "export/export_manager.h"
 #include "info/downloads/info_downloads_widget.h"
 #include "info/info_memento.h"
@@ -74,13 +75,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef Q_OS_MACOS
 #include "base/platform/mac/base_confirm_quit.h"
+#include "platform/mac/window_title_settings_mac.h"
 #endif // Q_OS_MACOS
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 #include "boxes/dictionaries_manager.h"
 #include "chat_helpers/spellchecker_common.h"
 #include "spellcheck/platform/platform_spellcheck.h"
-#endif // !TDESKTOP_DISABLE_SPELLCHECK
 
 #include <ksandbox.h>
 
@@ -305,6 +305,37 @@ void BuildAutoDownloadSection(SectionBuilder &builder) {
 	builder.addSkip(st::settingsCheckboxesSkip);
 }
 
+void BindTitleChatNameCheckbox(not_null<Ui::Checkbox*> checkbox) {
+	const auto settings = &Core::App().settings();
+	settings->windowTitleContentChanges(
+	) | rpl::on_next([=](Core::WindowTitleContent content) {
+		checkbox->setChecked(
+			!content.hideChatName,
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
+	}, checkbox->lifetime());
+	checkbox->checkedChanges() | rpl::on_next([=](bool checked) {
+		auto updated = settings->windowTitleContent();
+		if (checked == updated.hideChatName) {
+			updated.hideChatName = !checked;
+			settings->setWindowTitleContent(updated);
+			Core::App().saveSettingsDelayed();
+		}
+	}, checkbox->lifetime());
+}
+
+#ifdef Q_OS_MACOS
+void BindTitleChatIconCheckbox(not_null<Ui::Checkbox*> checkbox) {
+	Platform::WindowTitleCustomizationChanges() | rpl::on_next([=] {
+		checkbox->setChecked(
+			Platform::WindowTitleChatIconShown(),
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
+	}, checkbox->lifetime());
+	checkbox->checkedChanges() | rpl::on_next([](bool checked) {
+		Platform::SetWindowTitleChatIconShown(checked);
+	}, checkbox->lifetime());
+}
+#endif // Q_OS_MACOS
+
 void BuildWindowTitleSection(SectionBuilder &builder) {
 	const auto settings = &Core::App().settings();
 
@@ -327,16 +358,19 @@ void BuildWindowTitleSection(SectionBuilder &builder) {
 		.keywords = { u"title"_q, u"chat"_q, u"name"_q },
 	});
 	if (showChatName) {
-		showChatName->checkedChanges(
-		) | rpl::filter([=](bool checked) {
-			return (checked == content().hideChatName);
-		}) | rpl::on_next([=](bool checked) {
-			auto updated = content();
-			updated.hideChatName = !checked;
-			settings->setWindowTitleContent(updated);
-			Core::App().saveSettingsDelayed();
-		}, showChatName->lifetime());
+		BindTitleChatNameCheckbox(showChatName);
 	}
+
+#ifdef Q_OS_MACOS
+	if (const auto icon = builder.addCheckbox({
+		.id = u"advanced/title_chat_icon"_q,
+		.title = tr::lng_settings_title_chat_icon(),
+		.checked = Platform::WindowTitleChatIconShown(),
+		.keywords = { u"title"_q, u"chat"_q, u"icon"_q, u"photo"_q },
+	})) {
+		BindTitleChatIconCheckbox(icon);
+	}
+#endif // Q_OS_MACOS
 
 	const auto showAccountName = (Core::App().domain().accountsAuthedCount() > 1)
 		? builder.addCheckbox({
@@ -949,7 +983,6 @@ void BuildPerformanceSection(SectionBuilder &builder) {
 }
 
 void BuildSpellcheckerSection(SectionBuilder &builder) {
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 	const auto controller = builder.controller();
 	const auto session = builder.session();
 	const auto settings = &Core::App().settings();
@@ -1017,7 +1050,6 @@ void BuildSpellcheckerSection(SectionBuilder &builder) {
 	}
 
 	builder.addSkip();
-#endif // !TDESKTOP_DISABLE_SPELLCHECK
 }
 
 void ShowDownloadProgress(
@@ -1118,6 +1150,45 @@ void SubscribeToUpdateChecker(
 
 void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 	if (!HasUpdate()) {
+#if defined Q_OS_WIN && defined _M_X64
+		using namespace Elitegram::Updates;
+		if (!atTop) builder.addDivider();
+		builder.addSkip();
+		builder.addSubsectionTitle({
+			.id = u"advanced/elitegram_version"_q,
+			.title = rpl::single(u"Elitegram Updates"_q),
+			.keywords = { u"version"_q, u"update"_q },
+		});
+		builder.addDividerText(rpl::single(currentVersionText()));
+		if (const auto toggle = builder.addButton({
+				.id = u"advanced/elitegram_auto_update"_q,
+				.title = rpl::single(u"Check for updates automatically"_q),
+				.st = &st::settingsUpdateToggle,
+				.toggled = rpl::single(Automatic()),
+			})) {
+			toggle->toggledChanges() | rpl::on_next([](bool enabled) {
+				SetAutomatic(enabled);
+			}, toggle->lifetime());
+		}
+		builder.addButton({
+			.id = u"advanced/elitegram_check_update"_q,
+			.title = rpl::single(u"Check for Updates"_q),
+			.st = &st::settingsButtonNoIcon,
+			.onClick = [] { Check(); },
+		});
+		if (const auto download = builder.addButton({
+				.id = u"advanced/elitegram_download_update"_q,
+				.title = rpl::single(u"Download Update"_q),
+				.st = &st::settingsButtonNoIcon,
+				.onClick = [] { Download(); },
+			})) {
+			CanDownload() | rpl::on_next([=](bool available) {
+				download->setDisabled(!available);
+			}, download->lifetime());
+		}
+		builder.addDividerText(Status());
+		builder.addSkip();
+#endif
 		return;
 	}
 	const auto container = builder.container();
@@ -1584,15 +1655,14 @@ void SetupWindowTitleContent(
 		const auto showChatName = addCheckbox(
 			tr::lng_settings_title_chat_name(),
 			!content().hideChatName);
-		showChatName->checkedChanges(
-		) | rpl::filter([=](bool checked) {
-			return (checked == content().hideChatName);
-		}) | rpl::on_next([=](bool checked) {
-			auto updated = content();
-			updated.hideChatName = !checked;
-			settings->setWindowTitleContent(updated);
-			Core::App().saveSettingsDelayed();
-		}, showChatName->lifetime());
+		BindTitleChatNameCheckbox(showChatName);
+
+#ifdef Q_OS_MACOS
+		const auto showChatIcon = addCheckbox(
+			tr::lng_settings_title_chat_icon(),
+			Platform::WindowTitleChatIconShown());
+		BindTitleChatIconCheckbox(showChatIcon);
+#endif // Q_OS_MACOS
 
 		if (Core::App().domain().accountsAuthedCount() > 1) {
 			const auto showAccountName = addCheckbox(
