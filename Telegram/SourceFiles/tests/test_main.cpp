@@ -172,6 +172,8 @@ int UiIntegration::touchCounterNow() {
 int main(int argc, char *argv[]) {
 	using namespace Test;
 
+	BaseIntegration base(argc, argv);
+	UiIntegration ui;
 	auto app = App(argc, argv);
 	app.installNativeEventFilter(&app);
 
@@ -194,10 +196,7 @@ int main(int argc, char *argv[]) {
 		style::kScaleMin,
 		style::MaxScaleForRatio(useRatio));
 
-	BaseIntegration base(argc, argv);
 	base::Integration::Set(&base);
-
-	UiIntegration ui;
 	Ui::Integration::Set(&ui);
 
 	InvokeQueued(&app, [=] {

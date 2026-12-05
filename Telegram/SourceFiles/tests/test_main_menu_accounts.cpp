@@ -50,7 +50,7 @@ bool Wheel(QWidget *target, int delta) {
 	return event.isAccepted();
 }
 
-void Run(not_null<Ui::RpWidget*> body) {
+[[nodiscard]] int Run(not_null<Ui::RpWidget*> body) {
 	Ui::Animations::Manager::SetScheduleWithInvokeQueued(true);
 	QApplication::setActiveWindow(body->window());
 	const auto &buttonStyle = st::defaultSettingsButton;
@@ -245,9 +245,7 @@ void Run(not_null<Ui::RpWidget*> body) {
 		qInfo() << "Synthetic rows:" << count << "row height:" << rowHeight;
 	}
 	qInfo() << "Account sidebar fixture complete. Failures:" << failed;
-	QTimer::singleShot(0, qApp, [=] {
-		QCoreApplication::exit(failed ? 1 : 0);
-	});
+	return failed ? 1 : 0;
 }
 
 } // namespace
@@ -256,8 +254,15 @@ QString name() {
 	return u"test_main_menu_accounts"_q;
 }
 
-void test(not_null<Ui::RpWindow*>, not_null<Ui::RpWidget*> body) {
-	InvokeQueued(body, [=] { Run(body); });
+void test(not_null<Ui::RpWindow*> window, not_null<Ui::RpWidget*> body) {
+	InvokeQueued(body, [=] {
+		const auto result = Run(body);
+		InvokeQueued(window, [=] {
+			QApplication::setQuitOnLastWindowClosed(false);
+			window->close();
+			QCoreApplication::exit(result);
+		});
+	});
 }
 
 } // namespace Test
