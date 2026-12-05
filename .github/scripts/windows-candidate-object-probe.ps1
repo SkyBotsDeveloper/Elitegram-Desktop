@@ -6,15 +6,18 @@ $objects = @(ninja @ninjaArgs -t targets all | ForEach-Object {
 })
 if ($LASTEXITCODE -ne 0 -or !$objects.Count) { throw 'Could not enumerate Release C++ objects.' }
 
-$probe = @($objects.Where({ $_ -match '[\\/]scanlineconverter\.cpp\.obj$' }))
-if ($probe.Count -ne 1) { throw 'Could not identify the Release scanlineconverter object.' }
 $longest = ($objects | ForEach-Object { (Join-Path $build $_).Length } | Measure-Object -Maximum).Maximum
 Write-Host "Longest Release C++ object path: $longest characters"
 if ($longest -ge 260) { throw 'A Release C++ object path still exceeds the MSVC path limit.' }
 
-$path = Join-Path $build $probe[0]
-Write-Host "Compiling previous failure first ($($path.Length) characters): $path"
-ninja @ninjaArgs $probe[0]
-if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $path -PathType Leaf)) {
-    throw 'The scanlineconverter compiler probe failed.'
+foreach ($name in 'scanlineconverter.cpp.obj', 'dialogs_widget.cpp.obj') {
+    $probe = @($objects.Where({ (Split-Path -Leaf $_) -eq $name }))
+    if ($probe.Count -ne 1) { throw "Could not identify the Release $name target." }
+
+    $path = Join-Path $build $probe[0]
+    Write-Host "Compiling previous failure first ($($path.Length) characters): $path"
+    ninja @ninjaArgs -j 4 $probe[0]
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "The $name compiler probe failed."
+    }
 }
