@@ -1,6 +1,7 @@
 #include "tests/test_main.h"
 
 #include "base/invoke_queued.h"
+#include "ui/effects/animations.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/rp_window.h"
 #include "ui/wrap/slide_wrap.h"
@@ -50,6 +51,7 @@ bool Wheel(QWidget *target, int delta) {
 }
 
 void Run(not_null<Ui::RpWidget*> body) {
+	Ui::Animations::Manager::SetScheduleWithInvokeQueued(true);
 	QApplication::setActiveWindow(body->window());
 	const auto &buttonStyle = st::defaultSettingsButton;
 	const auto rowHeight = buttonStyle.padding.top()
