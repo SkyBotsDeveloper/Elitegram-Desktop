@@ -68,6 +68,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_panel.h"
 #include "window/themes/window_theme.h"
 #include "window/window_controller.h"
+#include "window/window_main_menu_accounts.h"
 #include "window/window_main_menu_helpers.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
@@ -84,6 +85,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtWidgets/QApplication>
 
 namespace Window {
 namespace {
@@ -608,8 +610,40 @@ void MainMenu::setupAccounts() {
 	const auto inner = _accounts->entity();
 
 	inner->add(object_ptr<Ui::FixedHeightWidget>(inner, st::mainMenuSkip));
-	auto events = Settings::SetupAccounts(inner, _controller);
+	const auto &button = st::mainMenuAddAccountButton;
+	const auto rowHeight = button.padding.top()
+		+ button.height
+		+ button.padding.bottom();
+	const auto scroll = inner->add(object_ptr<MainMenuAccountsScroll>(
+		inner,
+		st::defaultSolidScroll,
+		rowHeight));
+	auto events = Settings::SetupAccounts(inner, _controller, scroll);
 	inner->add(object_ptr<Ui::FixedHeightWidget>(inner, st::mainMenuSkip));
+
+	rpl::combine(
+		heightValue(),
+		_menu->heightValue()
+	) | rpl::on_next([=](int height, int menuHeight) {
+		scroll->setAvailableHeight(height
+			- st::mainMenuCoverHeight
+			- 3 * st::mainMenuSkip
+			- st::lineWidth
+			- rowHeight
+			- menuHeight
+			- st::mainMenuFooterHeightMin);
+	}, scroll->lifetime());
+
+	connect(qApp, &QApplication::focusChanged, scroll, [=](
+			QWidget *,
+			QWidget *focused) {
+		if (focused && _inner->isAncestorOf(focused)) {
+			_scroll->scrollToWidget(
+				scroll->isAncestorOf(focused)
+					? static_cast<QWidget*>(scroll)
+					: focused);
+		}
+	});
 
 	std::move(
 		events.closeRequests

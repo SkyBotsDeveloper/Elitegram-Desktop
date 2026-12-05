@@ -53,6 +53,10 @@ include(cmake/generate_appstream_changelog.cmake)
 if (DESKTOP_APP_TEST_APPS)
     include(cmake/tests.cmake)
 endif()
+option(TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST "Build the isolated account sidebar test" OFF)
+if (WIN32 AND TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST)
+    include(cmake/test_main_menu_accounts.cmake)
+endif()
 
 if (WIN32)
     include(cmake/generate_midl.cmake)
@@ -2709,6 +2713,8 @@ PRIVATE
     window/window_logout_box.cpp
     window/window_logout_box.h
     window/window_main_menu.cpp
+    window/window_main_menu_accounts.cpp
+    window/window_main_menu_accounts.h
     window/window_main_menu.h
     window/window_main_menu_helpers.cpp
     window/window_main_menu_helpers.h

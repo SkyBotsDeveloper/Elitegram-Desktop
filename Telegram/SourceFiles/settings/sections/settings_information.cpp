@@ -55,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/widgets/scroll_area.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/vertical_layout_reorder.h"
 #include "ui/delayed_activation.h"
@@ -213,7 +214,8 @@ class AccountsList final {
 public:
 	AccountsList(
 		not_null<Ui::VerticalLayout*> container,
-		not_null<Window::SessionController*> controller);
+		not_null<Window::SessionController*> controller,
+		Ui::ScrollArea *scroll);
 
 	[[nodiscard]] rpl::producer<> closeRequests() const;
 	[[nodiscard]] Ui::RpWidget *addAccountButton() const;
@@ -223,10 +225,12 @@ private:
 
 	[[nodiscard]] not_null<Ui::SlideWrap<Ui::SettingsButton>*> setupAdd();
 	void rebuild();
+	void updateTabOrder();
 
 	const not_null<Window::SessionController*> _controller;
 	const not_null<Ui::VerticalLayout*> _outer;
-	int _outerIndex = 0;
+	Ui::ScrollArea * const _scroll;
+	const not_null<Ui::VerticalLayout*> _rows;
 
 	Ui::SlideWrap<Ui::SettingsButton> *_addAccount = nullptr;
 	base::flat_map<
@@ -235,6 +239,7 @@ private:
 
 	base::unique_qptr<Ui::PopupMenu> _contextMenu;
 	std::unique_ptr<Ui::VerticalLayoutReorder> _reorder;
+	rpl::lifetime _reorderLifetime;
 	int _reordering = 0;
 
 	rpl::event_stream<> _closeRequests;
@@ -939,10 +944,14 @@ void SetupAccountsWrap(
 
 AccountsList::AccountsList(
 	not_null<Ui::VerticalLayout*> container,
-	not_null<Window::SessionController*> controller)
+	not_null<Window::SessionController*> controller,
+	Ui::ScrollArea *scroll)
 : _controller(controller)
 , _outer(container)
-, _outerIndex(container->count()) {
+, _scroll(scroll)
+, _rows(scroll
+	? scroll->setOwnedWidget(object_ptr<Ui::VerticalLayout>(scroll)).data()
+	: container->add(object_ptr<Ui::VerticalLayout>(container))) {
 	setup();
 }
 
@@ -960,6 +969,9 @@ void AccountsList::setup() {
 	rpl::single(rpl::empty) | rpl::then(
 		Core::App().domain().accountsChanges()
 	) | rpl::on_next([=] {
+		if (_reorder) {
+			_reorder->cancel();
+		}
 		const auto &list = Core::App().domain().accounts();
 		const auto exists = [&](not_null<::Main::Account*> account) {
 			for (const auto &[index, existing] : list) {
@@ -989,6 +1001,7 @@ void AccountsList::setup() {
 
 	Core::App().domain().maxAccountsChanges(
 	) | rpl::on_next([=] {
+		_reorder->cancel();
 		for (auto i = _watched.begin(); i != _watched.end(); i++) {
 			i->second = nullptr;
 		}
@@ -1011,6 +1024,9 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 					&st::windowBgActive
 				})))->setDuration(0);
 	const auto button = result->entity();
+	if (_scroll) {
+		button->setFocusPolicy(Qt::TabFocus);
+	}
 
 	using Environment = MTP::Environment;
 	const auto add = [=](Environment environment, bool newWindow = false) {
@@ -1070,11 +1086,15 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 }
 
 void AccountsList::rebuild() {
-	const auto inner = _outer->insert(
-		_outerIndex,
-		object_ptr<Ui::VerticalLayout>(_outer.get()));
+	const auto inner = _rows;
 
-	_reorder = std::make_unique<Ui::VerticalLayoutReorder>(inner);
+	if (_reorder) {
+		_reorder->cancel();
+	}
+	_reorderLifetime.destroy();
+	_reorder = _scroll
+		? std::make_unique<Ui::VerticalLayoutReorder>(inner, _scroll)
+		: std::make_unique<Ui::VerticalLayoutReorder>(inner);
 	_reorder->updates(
 	) | rpl::on_next([=](Ui::VerticalLayoutReorder::Single data) {
 		using State = Ui::VerticalLayoutReorder::State;
@@ -1096,12 +1116,14 @@ void AccountsList::rebuild() {
 				}
 				Core::App().settings().setAccountsOrder(order);
 				Core::App().saveSettings();
+				updateTabOrder();
 			}
 		}
-	}, inner->lifetime());
+	}, _reorderLifetime);
 
 	const auto premiumLimit = _controller->session().domain().maxAccounts();
 	const auto list = _controller->session().domain().orderedAccounts();
+	auto row = 0;
 	for (const auto &account : list) {
 		auto i = _watched.find(account);
 		Assert(i != _watched.end());
@@ -1109,8 +1131,9 @@ void AccountsList::rebuild() {
 		auto &button = i->second;
 		if (!account->sessionExists() || list.size() == 1) {
 			button = nullptr;
+			continue;
 		} else if (!button) {
-			const auto nextIsLocked = (inner->count() >= premiumLimit);
+			const auto nextIsLocked = (row >= premiumLimit);
 			auto callback = [=](Qt::KeyboardModifiers modifiers) {
 				if (_reordering) {
 					return;
@@ -1148,8 +1171,20 @@ void AccountsList::rebuild() {
 				std::move(callback),
 				nextIsLocked)));
 		}
+		auto index = row;
+		while (inner->widgetAt(index) != button.get()) {
+			++index;
+		}
+		if (index != row) {
+			inner->reorderRows(index, row);
+		}
+		++row;
+		if (_scroll) {
+			button->setFocusPolicy(Qt::TabFocus);
+		}
 	}
-	inner->resizeToWidth(_outer->width());
+	updateTabOrder();
+	inner->resizeToWidth(_scroll ? _scroll->width() : _outer->width());
 
 	const auto count = int(list.size());
 
@@ -1158,10 +1193,22 @@ void AccountsList::rebuild() {
 		std::max(1, count - premiumLimit));
 
 	_addAccount->toggle(
-		(count < ::Main::Domain::kPremiumMaxAccounts),
+		(_scroll || count < ::Main::Domain::kPremiumMaxAccounts),
 		anim::type::instant);
 
 	_reorder->start();
+}
+
+void AccountsList::updateTabOrder() {
+	if (!_scroll || !_rows->count()) {
+		return;
+	}
+	for (auto i = 1; i < _rows->count(); ++i) {
+		QWidget::setTabOrder(_rows->widgetAt(i - 1), _rows->widgetAt(i));
+	}
+	QWidget::setTabOrder(
+		_rows->widgetAt(_rows->count() - 1),
+		_addAccount->entity());
 }
 
 void BuildInformationSection(SectionBuilder &builder) {
@@ -1436,10 +1483,12 @@ Type InformationId() {
 
 AccountsEvents SetupAccounts(
 		not_null<Ui::VerticalLayout*> container,
-		not_null<Window::SessionController*> controller) {
+		not_null<Window::SessionController*> controller,
+		Ui::ScrollArea *scroll) {
 	const auto list = container->lifetime().make_state<AccountsList>(
 		container,
-		controller);
+		controller,
+		scroll);
 	return {
 		.closeRequests = list->closeRequests(),
 		.addAccountButton = list->addAccountButton(),

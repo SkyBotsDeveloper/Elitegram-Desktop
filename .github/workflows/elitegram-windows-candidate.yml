@@ -166,7 +166,7 @@ jobs:
         working-directory: TBuild/src
         shell: pwsh
         run: .github/scripts/windows-candidate-space.ps1 App
-      - name: Configure and build optimized x64 test API candidate
+      - name: Configure optimized x64 test API candidate
         working-directory: TBuild/src
         shell: cmd
         run: |
@@ -174,7 +174,27 @@ jobs:
           call Telegram\configure.bat -G "Ninja Multi-Config" -B "%ELITEGRAM_APP_BUILD%" ^
             -D CMAKE_OBJECT_PATH_MAX=220 -D TDESKTOP_API_TEST=ON ^
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
+            -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
             -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
+      - name: Run synthetic account sidebar interaction tests
+        working-directory: TBuild/src
+        shell: cmd
+        run: |
+          call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target test_main_menu_accounts --parallel 4 || exit /b 1
+          pwsh -NoProfile -File .github\scripts\windows-candidate-account-scroll.ps1
+      - uses: actions/upload-artifact@v6
+        if: success() || failure()
+        with:
+          name: Elitegram-Desktop-account-scroll-screenshots
+          path: ${{ runner.temp }}/elitegram-account-scroll
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Build optimized x64 test API candidate
+        working-directory: TBuild/src
+        shell: cmd
+        run: |
+          call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-object-probe.ps1 || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-build.ps1
       - name: Package executable, updater and runtime files

@@ -13,6 +13,7 @@ class UserData;
 
 namespace Ui {
 class RpWidget;
+class ScrollArea;
 class SettingsButton;
 class VerticalLayout;
 struct UnreadBadgeStyle;
@@ -36,7 +37,8 @@ struct AccountsEvents {
 };
 AccountsEvents SetupAccounts(
 	not_null<Ui::VerticalLayout*> container,
-	not_null<Window::SessionController*> controller);
+	not_null<Window::SessionController*> controller,
+	Ui::ScrollArea *scroll = nullptr);
 
 void UpdatePhotoLocally(not_null<UserData*> user, const QImage &image);
 
