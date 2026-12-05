@@ -170,7 +170,7 @@ jobs:
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-object-probe.ps1 || exit /b 1
-          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target Telegram --parallel 4
+          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target Telegram --parallel 4 -- -k 0
       - name: Package executable, updater and runtime files
         working-directory: TBuild/src
         shell: pwsh

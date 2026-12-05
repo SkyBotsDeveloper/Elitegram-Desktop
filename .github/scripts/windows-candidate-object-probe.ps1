@@ -10,7 +10,7 @@ $longest = ($objects | ForEach-Object { (Join-Path $build $_).Length } | Measure
 Write-Host "Longest Release C++ object path: $longest characters"
 if ($longest -ge 260) { throw 'A Release C++ object path still exceeds the MSVC path limit.' }
 
-foreach ($name in 'scanlineconverter.cpp.obj', 'dialogs_widget.cpp.obj') {
+foreach ($name in 'scanlineconverter.cpp.obj', 'dialogs_widget.cpp.obj', 'history_view_list_widget.cpp.obj') {
     $probe = @($objects.Where({ (Split-Path -Leaf $_) -eq $name }))
     if ($probe.Count -ne 1) { throw "Could not identify the Release $name target." }
 

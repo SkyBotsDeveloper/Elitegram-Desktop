@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_settings.h"
+#include "core/file_utilities.h"
 #include "core/phone_click_handler.h"
 #include "data/components/sponsored_messages.h"
 #include "data/data_changes.h"
