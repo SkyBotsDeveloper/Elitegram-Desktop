@@ -15,7 +15,7 @@ index 6071614..f07d144 100644
 @@ -879,4 +881,12 @@ bool AudioDeviceOpenAL::processRecordedPart(bool firstInCycle) {
  		return false;
  	}
-+	if (_captureProcessor && !_loopbackOnly
++	if (_captureProcessor && !_recordingLoopback
 +		&& _recordingChannels == kRecordingChannelsMono) {
 +		_captureProcessor(
 +			reinterpret_cast<int16_t*>(_data->recordedSamples.data()),

@@ -1,8 +1,8 @@
 #include "tests/test_main.h"
 
 #include "base/invoke_queued.h"
+#include "styles/palette.h"
 #include "ui/effects/animations.h"
-#include "ui/style/style_palette_colorizer.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/rp_window.h"
 #include "ui/wrap/slide_wrap.h"
