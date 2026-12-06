@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $build = (Resolve-Path -LiteralPath (Join-Path $env:ELITEGRAM_APP_BUILD 'Release')).Path
 $staging = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'elitegram-candidate-artifact')
-foreach ($name in 'Elitegram.exe', 'modules/x64/d3d/d3dcompiler_47.dll') {
+foreach ($name in 'Elitegram.exe', 'ElitegramUpdate.exe', 'modules/x64/d3d/d3dcompiler_47.dll') {
     if (!(Test-Path -LiteralPath (Join-Path $build $name) -PathType Leaf)) {
         throw "Missing runtime file: $name"
     }
@@ -12,7 +12,7 @@ if ($version.ProductName -ne 'Elitegram Desktop' -or
     $version.ProductVersion -notmatch '^1\.1\.0(?:\.0)?$') {
     throw 'Unexpected application brand or version.'
 }
-Copy-Item -LiteralPath (Join-Path $build 'Elitegram.exe') -Destination $staging
+Copy-Item -LiteralPath @((Join-Path $build 'Elitegram.exe'), (Join-Path $build 'ElitegramUpdate.exe')) -Destination $staging
 Get-ChildItem -LiteralPath $build -Filter '*.dll' -File | Copy-Item -Destination $staging
 Copy-Item -LiteralPath (Join-Path $build 'modules') -Destination $staging -Recurse
 Copy-Item -LiteralPath 'LICENSE','LEGAL' -Destination $staging

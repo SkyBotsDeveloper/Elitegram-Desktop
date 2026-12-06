@@ -18,6 +18,18 @@ $candidate = Join-Path $artifact 'Elitegram.exe'
 if (Test-Path -LiteralPath (Join-Path $artifact 'Updater.exe')) {
     throw 'The legacy Telegram updater must not ship in this candidate.'
 }
+$helper = Join-Path $artifact 'ElitegramUpdate.exe'
+$disabled = Start-Process -FilePath $helper -ArgumentList 'apply','1','.', '.' -WorkingDirectory $test.FullName -WindowStyle Hidden -PassThru
+try {
+    if (!$disabled.WaitForExit(10000)) {
+        $disabled.Kill()
+        $disabled.WaitForExit()
+        throw 'The unprovisioned Elitegram updater did not refuse installation.'
+    }
+    if ($disabled.ExitCode -ne 1) { throw 'Unprovisioned Elitegram helper must refuse installation.' }
+} finally {
+    $disabled.Dispose()
+}
 $unsigned = Join-Path $test 'unsigned-update-fixture'
 Set-Content -LiteralPath $unsigned -Value 'This is not an authenticated Elitegram update.'
 $process = Start-Process -FilePath $candidate -ArgumentList ('-installupdate "' + $unsigned + '"') -WorkingDirectory $test.FullName -WindowStyle Hidden -PassThru
@@ -81,4 +93,4 @@ if ((Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash -eq $legacyHash)
     throw 'The fixture did not exercise a key file rewrite.'
 }
 Invoke-Startup $candidate $true
-'Checksums, legacy updater refusal, startup, synthetic legacy key migration and candidate restart passed. Authenticated retention and account features require local acceptance.' >> $env:GITHUB_STEP_SUMMARY
+'Checksums, updater refusals, startup, synthetic legacy key migration and candidate restart passed. Authenticated retention and account features require local acceptance.' >> $env:GITHUB_STEP_SUMMARY

@@ -1186,6 +1186,16 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 				download->setDisabled(!available);
 			}, download->lifetime());
 		}
+		if (const auto restart = builder.addButton({
+				.id = u"advanced/elitegram_restart_update"_q,
+				.title = rpl::single(u"Restart & Update"_q),
+				.st = &st::settingsButtonNoIcon,
+				.onClick = [] { Restart(); },
+			})) {
+			CanRestart() | rpl::on_next([=](bool available) {
+				restart->setDisabled(!available);
+			}, restart->lifetime());
+		}
 		builder.addDividerText(Status());
 		builder.addSkip();
 #endif

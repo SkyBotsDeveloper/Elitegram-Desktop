@@ -2975,6 +2975,37 @@ if (APPLE AND NOT build_macstore)
 endif()
 
 if (WIN32)
+    target_link_libraries(Telegram PRIVATE dnsapi)
+
+    if (build_win64)
+        nice_target_sources(Telegram ${src_loc}
+        PRIVATE
+            elitegram/elitegram_update_install_win.cpp
+            elitegram/elitegram_update_install_win.h
+        )
+
+        add_executable(ElitegramUpdate)
+        init_non_host_target(ElitegramUpdate)
+        target_include_directories(ElitegramUpdate PRIVATE "${src_loc}")
+        nice_target_sources(ElitegramUpdate ${src_loc}
+        PRIVATE
+            core/update_verify.cpp
+            elitegram/elitegram_update_manifest.cpp
+            elitegram/elitegram_update_install_win.cpp
+            elitegram/elitegram_update_helper_win.cpp
+        )
+        target_link_libraries(ElitegramUpdate
+        PRIVATE
+            desktop-app::external_qt
+            desktop-app::external_openssl
+            desktop-app::lib_base
+            advapi32
+        )
+        set_target_properties(ElitegramUpdate PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+        add_dependencies(Telegram ElitegramUpdate)
+    endif()
+
     # message(${CMAKE_GENERATOR})
     # mt.exe -manifest "${res_loc}/winrc/Telegram.manifest" "-inputresource:\"$<TARGET_FILE:Telegram>\";#1" "-outputresource:\"$<TARGET_FILE:Telegram>\";#1" >NUL
     # set(hash_symbol "#")

@@ -6,13 +6,18 @@
 #include "elitegram/elitegram_update_manifest.h"
 #include "settings.h"
 
+#if defined Q_OS_WIN && defined _M_X64
+#include "elitegram/elitegram_update_install_win.h"
+
+#include <windows.h>
+#endif
+
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
-#include <QtCore/QJsonDocument>
-#include <QtCore/QJsonObject>
+#include <QtCore/QProcess>
 #include <QtCore/QSaveFile>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
@@ -25,7 +30,6 @@ namespace Elitegram::Updates {
 namespace {
 
 constexpr auto kAutomatic = "elitegram.desktop.auto_update_check";
-constexpr auto kReleasePublicKeyHex = "";
 constexpr auto kFeedLimit = 96 * 1024;
 constexpr auto kPollMilliseconds = 6 * 60 * 60 * 1000;
 
@@ -59,7 +63,7 @@ public:
 	}
 
 	void check() {
-		if (_busy) return;
+		if (_busy || _staged) return;
 		_release.reset();
 		_downloadAvailable = false;
 		if (_key.size() != 32) {
@@ -77,15 +81,12 @@ public:
 					_status = u"Could not read the signed Elitegram release feed."_q;
 					return;
 				}
-				const auto document = QJsonDocument::fromJson(*body).object();
-				_release = VerifyRelease(
-					QByteArray::fromBase64(document.value(u"manifest"_q).toString().toLatin1(),
-						QByteArray::AbortOnBase64DecodingErrors),
-					QByteArray::fromBase64(document.value(u"signature"_q).toString().toLatin1(),
-						QByteArray::AbortOnBase64DecodingErrors),
+				_release = VerifyEnvelope(
+					*body,
 					_key,
 					QString::fromLatin1(ElitegramVersionStr),
 					QDateTime::currentSecsSinceEpoch());
+				_envelope = _release ? *body : QByteArray();
 				_downloadAvailable = _release.has_value();
 				_status = _release
 					? u"Elitegram %1 is available\n%2"_q.arg(_release->version, _release->notes)
@@ -113,7 +114,7 @@ public:
 		const auto directory = std::make_shared<QTemporaryDir>(
 			QDir(temp).filePath(u"elitegram-update-XXXXXX"_q));
 		const auto package = std::make_shared<QSaveFile>(
-			directory->filePath(u"candidate.zip"_q));
+			directory->filePath(u"candidate.exe"_q));
 		if (!directory->isValid() || !package->open(QIODevice::WriteOnly)) {
 			_status = u"Could not create temporary update storage."_q;
 			_downloadAvailable = true;
@@ -124,7 +125,7 @@ public:
 		const auto received = std::make_shared<qint64>(0);
 		_status = u"Downloading the verified release…"_q;
 		fetch(
-			QUrl(Repository() + u"download/v%1/Elitegram-Desktop-v%1-Windows-x64.zip"_q
+			QUrl(Repository() + u"download/v%1/Elitegram-Desktop-v%1-Windows-x64.exe"_q
 				.arg(release.version)),
 			release.size,
 			[=](QByteArray data) {
@@ -140,13 +141,55 @@ public:
 					_downloadAvailable = true;
 					return;
 				}
+				auto feed = QSaveFile(directory->filePath(u"release.json"_q));
+				if (!feed.open(QIODevice::WriteOnly)
+					|| feed.write(_envelope) != _envelope.size() || !feed.commit()) {
+					_status = u"Could not stage the verified update. Try again."_q;
+					_downloadAvailable = true;
+					return;
+				}
 				_staged = directory;
-				_status = u"Package verified. Restart and installation are disabled in this build."_q;
+				_restartAvailable = true;
+				_status = u"Package verified. Restart Elitegram to install it."_q;
 			});
+	}
+
+	void restart() {
+#if defined Q_OS_WIN && defined _M_X64
+		if (_restartRequested || !_staged || _key.size() != 32) {
+			return;
+		}
+		const auto app = QCoreApplication::arguments();
+		const auto executable = QCoreApplication::applicationFilePath();
+		const auto helper = QDir(QFileInfo(executable).absolutePath()).filePath(
+			u"ElitegramUpdate.exe"_q);
+		if (!SafeInstallPath(executable) || !QFileInfo(helper).isFile()
+			|| QFileInfo(helper).isSymLink()
+			|| !QProcess::startDetached(helper, QStringList{
+				u"apply"_q,
+				QString::number(QCoreApplication::applicationPid()),
+				QDir::currentPath(),
+				_staged->path(),
+			} + app.mid(1), QFileInfo(helper).absolutePath())) {
+			_status = u"Could not start the Elitegram update installer."_q;
+			return;
+		}
+		_staged->setAutoRemove(false);
+		_restartRequested = true;
+		_restartAvailable = false;
+		_status = u"Close Elitegram to finish the update."_q;
+		QTimer::singleShot(185000, this, [=] {
+			_restartRequested = false;
+			_restartAvailable = true;
+			_status = u"Elitegram is still open. Choose Restart & Update to try again."_q;
+		});
+		Core::Quit();
+#endif
 	}
 
 	rpl::variable<QString> _status = u"Ready to check for Elitegram updates."_q;
 	rpl::variable<bool> _downloadAvailable = false;
+	rpl::variable<bool> _restartAvailable = false;
 
 private:
 	void fetch(
@@ -190,12 +233,14 @@ private:
 		});
 	}
 
-	const QByteArray _key = QByteArray::fromHex(kReleasePublicKeyHex);
+	const QByteArray _key = TrustedReleaseKey();
 	QTimer _timer;
 	QNetworkAccessManager _network;
 	std::optional<Release> _release;
+	QByteArray _envelope;
 	std::shared_ptr<QTemporaryDir> _staged;
 	bool _busy = false;
+	bool _restartRequested = false;
 };
 
 [[nodiscard]] Checker &Instance() {
@@ -218,7 +263,33 @@ void SetAutomatic(bool enabled) {
 void StartWatching() { Instance().watch(); }
 void Check() { Instance().check(); }
 void Download() { Instance().download(); }
+void Restart() { Instance().restart(); }
 rpl::producer<QString> Status() { return Instance()._status.value(); }
 rpl::producer<bool> CanDownload() { return Instance()._downloadAvailable.value(); }
+rpl::producer<bool> CanRestart() { return Instance()._restartAvailable.value(); }
+
+#if defined Q_OS_WIN && defined _M_X64
+std::optional<int> HandleUpdateStartup(
+		const QStringList &arguments,
+		const QString &executable) {
+	if (arguments.size() == 3 && arguments[1] == u"-elitegram-update-probe"_q) {
+		return (arguments[2] == QString::fromLatin1(ElitegramVersionStr)) ? 0 : 1;
+	}
+	if (TrustedReleaseKey().size() != 32
+		|| !QFileInfo::exists(PendingPath(executable))) {
+		return std::nullopt;
+	}
+	const auto directory = QDir(QFileInfo(executable).absolutePath());
+	const auto helper = QFileInfo(directory.filePath(u"ElitegramUpdate.exe"_q));
+	if (!SafeInstallPath(executable) || !helper.isFile() || helper.isSymLink()) {
+		return 1;
+	}
+	return QProcess::startDetached(helper.absoluteFilePath(), QStringList{
+		u"recover"_q,
+		QString::number(GetCurrentProcessId()),
+		QDir::currentPath(),
+	} + arguments.mid(1), directory.absolutePath()) ? 0 : 1;
+}
+#endif
 
 } // namespace Elitegram::Updates

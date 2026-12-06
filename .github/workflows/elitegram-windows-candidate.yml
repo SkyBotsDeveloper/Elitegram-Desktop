@@ -215,6 +215,7 @@ jobs:
             -D CMAKE_OBJECT_PATH_MAX=220 -D TDESKTOP_API_TEST=ON ^
             -D CMAKE_CXX_COMPILER_LAUNCHER="%ELITEGRAM_SCCACHE%" ^
             -D CMAKE_C_COMPILER_LAUNCHER="%ELITEGRAM_SCCACHE%" ^
+            -D ELITEGRAM_CI_PCH_AWARE_CACHE=ON ^
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
             -D TDESKTOP_BUILD_UPDATE_TESTS=ON ^
@@ -224,8 +225,11 @@ jobs:
         shell: cmd
         run: |
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
-          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target test_update_verify --parallel 4 || exit /b 1
-          "%ELITEGRAM_APP_BUILD%\Release\test_update_verify.exe"
+          cmake --build "%ELITEGRAM_APP_BUILD%" --config Release --target test_update_verify ElitegramUpdate --parallel 4 || exit /b 1
+          "%ELITEGRAM_APP_BUILD%\Release\test_update_verify.exe" || exit /b 1
+          "%ELITEGRAM_APP_BUILD%\Release\ElitegramUpdate.exe" apply 1 . .
+          if not "%errorlevel%"=="1" exit /b 1
+          exit /b 0
       - name: Run synthetic account sidebar interaction tests
         id: account-scroll
         working-directory: TBuild/src

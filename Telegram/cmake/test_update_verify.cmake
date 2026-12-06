@@ -25,6 +25,14 @@ PRIVATE
     tests/test_update_verify.cpp
 )
 
+if (WIN32 AND build_win64)
+    nice_target_sources(test_update_verify ${src_loc}
+    PRIVATE
+        elitegram/elitegram_update_install_win.cpp
+        elitegram/elitegram_update_install_win.h
+    )
+endif()
+
 target_include_directories(test_update_verify PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 add_dependencies(test_update_verify Telegram_update_keys)
 

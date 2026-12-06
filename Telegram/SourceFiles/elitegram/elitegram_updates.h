@@ -10,7 +10,9 @@ void StartWatching();
 void SetAutomatic(bool enabled);
 void Check();
 void Download();
+void Restart();
 [[nodiscard]] rpl::producer<QString> Status();
 [[nodiscard]] rpl::producer<bool> CanDownload();
+[[nodiscard]] rpl::producer<bool> CanRestart();
 
 } // namespace Elitegram::Updates

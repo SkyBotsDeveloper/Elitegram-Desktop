@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_file_utilities.h"
 #include "platform/win/update_install_win.h"
 
+#if defined _M_X64
+#include "elitegram/elitegram_update_install_win.h"
+#endif
+
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -156,8 +160,20 @@ Launcher::Launcher(int argc, char *argv[])
 
 int Launcher::exec() {
 	const auto native = readArgumentsHook(0, nullptr);
-	if (const auto result = InstallUpdateIfRequested(
-			native ? *native : arguments())) {
+	const auto &args = native ? *native : arguments();
+#if defined _M_X64
+	auto path = std::wstring(32768, L'\0');
+	const auto size = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+	if (size && size < path.size()) {
+		const auto executable = QDir::fromNativeSeparators(
+			QString::fromWCharArray(path.data(), size));
+		if (const auto result = Elitegram::Updates::HandleUpdateStartup(
+				args, executable)) {
+			return *result;
+		}
+	}
+#endif
+	if (const auto result = InstallUpdateIfRequested(args)) {
 		return *result;
 	}
 	return Core::Launcher::exec();

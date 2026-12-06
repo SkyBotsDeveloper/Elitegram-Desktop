@@ -13,10 +13,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/update_verify.h"
 #include "elitegram/elitegram_update_manifest.h"
 
+#if defined Q_OS_WIN && defined _M_X64
+#include "elitegram/elitegram_update_install_win.h"
+#endif
+
+#include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QProcess>
+#include <QtCore/QTemporaryDir>
 
 extern "C" {
 #include <openssl/bio.h>
@@ -28,6 +37,7 @@ extern "C" {
 } // extern "C"
 
 #include <iostream>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -354,8 +364,30 @@ void AppendLeU64(QByteArray &to, quint64 value) {
 } // namespace
 
 int main(int argc, char *argv[]) {
+	auto application = QCoreApplication(argc, argv);
 	constexpr auto kNow = qint64(1800000000);
 	const auto payload = QByteArray("test-payload-not-really-lzma");
+
+#if defined Q_OS_WIN && defined _M_X64
+	const auto args = QCoreApplication::arguments();
+	if (args.value(1) == QStringLiteral("--fixture-probe")) {
+		return 0;
+	}
+	const auto read = [](const QString &path) {
+		auto file = QFile(path);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	};
+	if (args.size() == 6 && args[1] == QStringLiteral("--interrupt-install")) {
+		const auto result = Elitegram::Updates::InstallImage(
+			args[2],
+			read(args[3]),
+			read(args[4]),
+			QByteArray::fromHex(args[5].toLatin1()),
+			kNow,
+			[](const QString &) -> bool { std::_Exit(71); });
+		return (result == Elitegram::Updates::InstallResult::Installed) ? 0 : 1;
+	}
+#endif
 
 	auto root = MakeTestKey("root", true);
 	auto rl = MakeTestKey("rl-test", true);
@@ -371,16 +403,21 @@ int main(int argc, char *argv[]) {
 		const auto digest = QCryptographicHash::hash(
 			payload,
 			QCryptographicHash::Sha256);
+		const auto digestOf = [](const QByteArray &data) {
+			return QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
+		};
 		auto json = QJsonObject{
-			{ "format", 1 },
+			{ "format", 2 },
 			{ "project", "SkyBotsDeveloper/Elitegram-Desktop" },
 			{ "channel", "stable" },
 			{ "target", "windows-x64" },
 			{ "version", "1.2.0" },
+			{ "from", "1.1.0" },
 			{ "issued", double(kNow - 1) },
 			{ "expires", double(kNow + 600) },
 			{ "size", double(payload.size()) },
 			{ "sha256", QString::fromLatin1(digest.toHex()) },
+			{ "previous_sha256", QString::fromLatin1(digestOf("old executable")) },
 			{ "notes", "Isolated fixture" },
 		};
 		const auto encode = [&] {
@@ -413,6 +450,72 @@ int main(int argc, char *argv[]) {
 		json.insert(QStringLiteral("target"), QStringLiteral("windows-x64"));
 		json.insert(QStringLiteral("expires"), double(kNow));
 		Check(!verify(encode(), SignWith(root, encode())), "Elitegram expired release rejected");
+
+#if defined Q_OS_WIN && defined _M_X64
+		auto directory = QTemporaryDir();
+		const auto executable = directory.filePath(QStringLiteral("Elitegram.exe"));
+		const auto old = read(QCoreApplication::applicationFilePath());
+		const auto next = old + QByteArray("fixture update image");
+		const auto dataDir = directory.filePath(QStringLiteral("tdata"));
+		const auto dataPath = QDir(dataDir).filePath(QStringLiteral("key_datas"));
+		const auto write = [](const QString &path, const QByteArray &data) {
+			auto file = QFile(path);
+			return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+		};
+		if (directory.isValid() && !old.isEmpty() && QDir().mkdir(dataDir)
+			&& write(dataPath, "synthetic private data") && write(executable, old)) {
+			json.insert(QStringLiteral("expires"), double(kNow + 600));
+			json.insert(QStringLiteral("size"), double(next.size()));
+			json.insert(QStringLiteral("sha256"), QString::fromLatin1(digestOf(next)));
+			json.insert(QStringLiteral("previous_sha256"),
+				QString::fromLatin1(digestOf(old)));
+			const auto signedBody = encode();
+			const auto makeEnvelope = [&](const auto &key) {
+				return QJsonDocument(QJsonObject{
+					{ "manifest", QString::fromLatin1(signedBody.toBase64()) },
+					{ "signature", QString::fromLatin1(SignWith(key, signedBody).toBase64()) },
+				}).toJson(QJsonDocument::Compact);
+			};
+			const auto envelope = makeEnvelope(root);
+			const auto probe = [&](const QString &version) {
+				return version == QStringLiteral("1.2.0")
+					&& QProcess::execute(executable, { QStringLiteral("--fixture-probe") }) == 0;
+			};
+			const auto install = [&](const QByteArray &manifest, const QByteArray &image,
+					const auto &check) {
+				return InstallImage(executable, manifest, image, root.x, kNow, check);
+			};
+			Check(TrustedReleaseKey().isEmpty(), "Candidate ships without production update trust");
+			Check(install(makeEnvelope(rl), next, probe) == InstallResult::Refused
+				&& install(envelope, next.chopped(1), probe) == InstallResult::Refused
+				&& read(executable) == old,
+				"Installer rejects foreign signer and partial image before replacing executable");
+			Check(install(envelope, next, [](const QString &) { return false; })
+				== InstallResult::Restored && read(executable) == old,
+				"Failed health probe restores the exact previous executable");
+			const auto manifestPath = directory.filePath(QStringLiteral("release.json"));
+			const auto nextPath = directory.filePath(QStringLiteral("candidate.exe"));
+			Check(write(manifestPath, envelope) && write(nextPath, next)
+				&& QProcess::execute(QCoreApplication::applicationFilePath(), {
+					QStringLiteral("--interrupt-install"),
+					executable,
+					manifestPath,
+					nextPath,
+					QString::fromLatin1(root.x.toHex()),
+				}) == 71 && read(executable) == next
+				&& QFile::exists(PendingPath(executable)),
+				"Interrupted updater leaves a durable rollback record");
+			Check(RecoverInstall(executable, root.x) && read(executable) == old,
+				"Next startup restores the exact interrupted installation");
+			Check(install(envelope, next, probe) == InstallResult::Installed
+				&& read(executable) == next && !QFile::exists(PendingPath(executable)),
+				"Verified package installs, starts, and commits");
+			Check(read(dataPath) == QByteArray("synthetic private data"),
+				"Installation and rollback preserve synthetic profile data");
+		} else {
+			Check(false, "Prepare isolated installer fixture");
+		}
+#endif
 	}
 
 	const auto rootPem = PublicPem(root.pair.get());

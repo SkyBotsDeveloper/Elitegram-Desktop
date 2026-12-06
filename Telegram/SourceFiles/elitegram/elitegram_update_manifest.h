@@ -9,10 +9,19 @@ namespace Elitegram::Updates {
 
 struct Release {
 	QString version;
+	QString previousVersion;
 	QString notes;
 	QByteArray sha256;
+	QByteArray previousSha256;
 	qint64 size = 0;
 };
+
+[[nodiscard]] QByteArray TrustedReleaseKey();
+[[nodiscard]] std::optional<Release> VerifyEnvelope(
+	const QByteArray &envelope,
+	const QByteArray &trustedEd25519Key,
+	const QString &installedVersion,
+	qint64 now);
 
 [[nodiscard]] std::optional<Release> VerifyRelease(
 	const QByteArray &json,
