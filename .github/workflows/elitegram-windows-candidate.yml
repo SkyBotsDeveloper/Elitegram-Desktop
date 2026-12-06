@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: elitegram-windows-candidate
@@ -26,7 +25,7 @@ jobs:
         run: |
           git diff --check HEAD^ HEAD
           test "$(git ls-tree -r --name-only HEAD .github/workflows)" = .github/workflows/elitegram-windows-candidate.yml
-          python -m py_compile Telegram/build/apply_elitegram_audio.py
+          python -m py_compile Telegram/build/apply_elitegram_audio.py Telegram/build/elitegram_update_release.py
   build:
     needs: validate
     if: >-
@@ -41,8 +40,6 @@ jobs:
       ELITEGRAM_APP_BUILD: 'D:\eg-out'
       GIT_TERMINAL_PROMPT: '0'
       SKIP_DUMPSYMS: '0'
-      SCCACHE_DIR: 'D:\eg-ccache'
-      SCCACHE_CACHE_SIZE: '768M'
     steps:
       - name: Set up the upstream Windows build volume
         shell: pwsh
@@ -190,22 +187,6 @@ jobs:
         working-directory: TBuild/src
         shell: pwsh
         run: .github/scripts/windows-candidate-space.ps1 App
-      - name: Install pinned sccache and select prior application cache
-        id: compiler-cache
-        working-directory: TBuild/src
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: .github/scripts/windows-candidate-compiler-cache.ps1
-      - name: Restore bounded application cache outside dependency cache quota
-        if: steps.compiler-cache.outputs.run != ''
-        uses: actions/download-artifact@v7
-        continue-on-error: true
-        with:
-          name: Elitegram-MSVC-cache-v1
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.compiler-cache.outputs.run }}
-          path: ${{ env.SCCACHE_DIR }}
       - name: Configure optimized x64 test API candidate
         working-directory: TBuild/src
         shell: cmd
@@ -213,9 +194,6 @@ jobs:
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           call Telegram\configure.bat -G "Ninja Multi-Config" -B "%ELITEGRAM_APP_BUILD%" ^
             -D CMAKE_OBJECT_PATH_MAX=220 -D TDESKTOP_API_TEST=ON ^
-            -D CMAKE_CXX_COMPILER_LAUNCHER="%ELITEGRAM_SCCACHE%" ^
-            -D CMAKE_C_COMPILER_LAUNCHER="%ELITEGRAM_SCCACHE%" ^
-            -D ELITEGRAM_CI_PCH_AWARE_CACHE=ON ^
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
             -D TDESKTOP_BUILD_UPDATE_TESTS=ON ^
@@ -261,26 +239,6 @@ jobs:
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-object-probe.ps1 || exit /b 1
           pwsh -NoProfile -File .github\scripts\windows-candidate-build.ps1
-      - name: Report compiler-cache statistics and size
-        if: always() && steps.compiler-cache.outcome == 'success'
-        id: cache-size
-        shell: pwsh
-        run: |
-          & $env:ELITEGRAM_SCCACHE --show-stats
-          & $env:ELITEGRAM_SCCACHE --stop-server
-          $bytes = if (Test-Path -LiteralPath $env:SCCACHE_DIR -PathType Container) {
-            (Get-ChildItem -LiteralPath $env:SCCACHE_DIR -Recurse -File | Measure-Object Length -Sum).Sum
-          } else { 0 }
-          "Application compiler cache: $bytes bytes" >> $env:GITHUB_STEP_SUMMARY
-          if ($bytes -gt 0 -and $bytes -le 800MB) { 'save=true' >> $env:GITHUB_OUTPUT }
-      - name: Save bounded application cache as a short-lived artifact
-        if: success() && steps.cache-size.outputs.save == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          name: Elitegram-MSVC-cache-v1
-          path: ${{ env.SCCACHE_DIR }}
-          compression-level: 0
-          retention-days: 2
       - name: Package executable, updater and runtime files
         working-directory: TBuild/src
         shell: pwsh

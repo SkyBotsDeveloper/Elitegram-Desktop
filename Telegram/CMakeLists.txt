@@ -26,6 +26,19 @@ get_filename_component(res_loc Resources REALPATH)
 
 set(DESKTOP_APP_DISABLE_AUTOUPDATE ON)
 include(cmake/telegram_options.cmake)
+
+set(ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY "" CACHE STRING "Approved raw Ed25519 release public key in lowercase hex")
+if (NOT ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY STREQUAL "")
+    string(LENGTH "${ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY}" elitegram_update_key_length)
+    if (NOT WIN32 OR NOT build_win64 OR TDESKTOP_API_TEST
+        OR NOT elitegram_update_key_length EQUAL 64
+        OR NOT ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY MATCHES "^[0-9a-f]+$"
+        OR ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY MATCHES "^0+$")
+        message(FATAL_ERROR "An Elitegram update key requires a Windows x64 production API build and a valid public pin.")
+    endif()
+    target_compile_definitions(Telegram PRIVATE
+        ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY="${ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY}")
+endif()
 if (APPLE
     OR WIN32
     OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -2987,6 +3000,10 @@ if (WIN32)
         add_executable(ElitegramUpdate)
         init_non_host_target(ElitegramUpdate)
         target_include_directories(ElitegramUpdate PRIVATE "${src_loc}")
+        if (NOT ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY STREQUAL "")
+            target_compile_definitions(ElitegramUpdate PRIVATE
+                ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY="${ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY}")
+        endif()
         nice_target_sources(ElitegramUpdate ${src_loc}
         PRIVATE
             core/update_verify.cpp

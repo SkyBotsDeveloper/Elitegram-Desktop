@@ -10,7 +10,11 @@
 namespace Elitegram::Updates {
 
 QByteArray TrustedReleaseKey() {
+#ifdef ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY
+	return QByteArray::fromHex(ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY);
+#else
 	return {};
+#endif
 }
 
 std::optional<Release> VerifyEnvelope(
