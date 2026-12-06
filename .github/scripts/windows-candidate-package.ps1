@@ -19,8 +19,13 @@ Copy-Item -LiteralPath 'LICENSE','LEGAL' -Destination $staging
 @(
     "Source: $env:GITHUB_SHA"
     'Elitegram Desktop 1.1.0 candidate, based on Telegram Desktop 7.5.1.'
-    'Windows x64, optimized Release configuration. Unsigned synthetic test candidate.'
-    'Built with the upstream test API. Use only disposable profiles without authenticated sessions.'
+    if ($env:ELITEGRAM_PRODUCTION_ACCEPTANCE -eq 'true') {
+        'Windows x64, optimized Release configuration. Production API acceptance candidate, unsigned Authenticode.'
+        'Isolated owner acceptance only. Preserve the installed client and original profile.'
+    } else {
+        'Windows x64, optimized Release configuration. Unsigned synthetic test candidate.'
+        'Built with the upstream test API. Use only disposable profiles without authenticated sessions.'
+    }
     if ($env:ELITEGRAM_CANDIDATE_NO_PDB -eq '1') {
         'The test executable was linked without a PDB after MSVC LNK1102.'
     }

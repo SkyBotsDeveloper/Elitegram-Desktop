@@ -24,9 +24,9 @@ try {
     if (!$disabled.WaitForExit(10000)) {
         $disabled.Kill()
         $disabled.WaitForExit()
-        throw 'The unprovisioned Elitegram updater did not refuse installation.'
+        throw 'The Elitegram updater did not refuse the invalid request.'
     }
-    if ($disabled.ExitCode -ne 1) { throw 'Unprovisioned Elitegram helper must refuse installation.' }
+    if ($disabled.ExitCode -ne 1) { throw 'The Elitegram helper must refuse an invalid installation request.' }
 } finally {
     $disabled.Dispose()
 }

@@ -1,0 +1,12 @@
+if (NOT "$ENV{TDESKTOP_API_ID}" MATCHES "^[1-9][0-9]+$"
+    OR NOT "$ENV{TDESKTOP_API_HASH}" MATCHES "^[A-Fa-f0-9]+$")
+    message(FATAL_ERROR "Desktop production API environment is missing or malformed.")
+endif()
+string(LENGTH "$ENV{TDESKTOP_API_HASH}" api_hash_length)
+if (NOT api_hash_length EQUAL 32 OR "$ENV{ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY}" STREQUAL "")
+    message(FATAL_ERROR "Desktop production API hash or updater pin is missing or malformed.")
+endif()
+set(TDESKTOP_API_TEST OFF CACHE BOOL "" FORCE)
+set(TDESKTOP_API_ID "$ENV{TDESKTOP_API_ID}" CACHE STRING "" FORCE)
+set(TDESKTOP_API_HASH "$ENV{TDESKTOP_API_HASH}" CACHE STRING "" FORCE)
+set(ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY "$ENV{ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY}" CACHE STRING "" FORCE)

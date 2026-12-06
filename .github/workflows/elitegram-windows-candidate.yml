@@ -5,6 +5,11 @@ on:
     branches: [ci/elitegram-v7.4.7]
     paths-ignore: [UPGRADE-CHECKPOINT.md]
   workflow_dispatch:
+    inputs:
+      production_acceptance:
+        description: Prepare an encrypted production API acceptance build
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +21,8 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      production: ${{ steps.mode.outputs.production }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -26,18 +33,27 @@ jobs:
           git diff --check HEAD^ HEAD
           test "$(git ls-tree -r --name-only HEAD .github/workflows)" = .github/workflows/elitegram-windows-candidate.yml
           python -m py_compile Telegram/build/apply_elitegram_audio.py Telegram/build/elitegram_update_release.py
+      - name: Select explicitly requested build mode
+        id: mode
+        env:
+          PRODUCTION: ${{ inputs.production_acceptance == true || startsWith(github.event.head_commit.message, 'Build Desktop production acceptance') }}
+        run: printf 'production=%s\n' "$PRODUCTION" >> "$GITHUB_OUTPUT"
   build:
     needs: validate
     if: >-
       github.repository == 'SkyBotsDeveloper/Elitegram-Desktop' &&
       github.ref == 'refs/heads/ci/elitegram-v7.4.7' &&
-      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Build Desktop candidate'))
+      (github.event_name == 'workflow_dispatch' ||
+        startsWith(github.event.head_commit.message, 'Build Desktop candidate') ||
+        needs.validate.outputs.production == 'true')
     runs-on: windows-2025
     timeout-minutes: 350
+    environment: ${{ needs.validate.outputs.production == 'true' && 'desktop-production-acceptance' || 'desktop-test-candidate' }}
     env:
       CARGO_INCREMENTAL: '0'
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
       ELITEGRAM_APP_BUILD: 'D:\eg-out'
+      ELITEGRAM_PRODUCTION_ACCEPTANCE: ${{ needs.validate.outputs.production }}
       GIT_TERMINAL_PROMPT: '0'
       SKIP_DUMPSYMS: '0'
     steps:
@@ -51,6 +67,16 @@ jobs:
         with:
           path: TBuild/src
           persist-credentials: false
+      - name: Verify protected production inputs
+        if: env.ELITEGRAM_PRODUCTION_ACCEPTANCE == 'true'
+        working-directory: TBuild/src
+        shell: pwsh
+        env:
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY }}
+          ELITEGRAM_ARTIFACT_RECIPIENT_CERT: ${{ vars.ELITEGRAM_ARTIFACT_RECIPIENT_CERT }}
+        run: .github/scripts/windows-production-envelope.ps1 -Preflight
       - name: Verify clean recursive dependency checkout
         working-directory: TBuild/src
         shell: pwsh
@@ -188,12 +214,30 @@ jobs:
         shell: pwsh
         run: .github/scripts/windows-candidate-space.ps1 App
       - name: Configure optimized x64 test API candidate
+        if: env.ELITEGRAM_PRODUCTION_ACCEPTANCE != 'true'
         working-directory: TBuild/src
         shell: cmd
         run: |
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           call Telegram\configure.bat -G "Ninja Multi-Config" -B "%ELITEGRAM_APP_BUILD%" ^
             -D CMAKE_OBJECT_PATH_MAX=220 -D TDESKTOP_API_TEST=ON ^
+            -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
+            -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
+            -D TDESKTOP_BUILD_UPDATE_TESTS=ON ^
+            -D DESKTOP_APP_WIN7_BASELINE=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
+      - name: Configure protected x64 production API candidate
+        if: env.ELITEGRAM_PRODUCTION_ACCEPTANCE == 'true'
+        working-directory: TBuild/src
+        shell: cmd
+        env:
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY }}
+        run: |
+          call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          call Telegram\configure.bat -G "Ninja Multi-Config" -B "%ELITEGRAM_APP_BUILD%" ^
+            -C "%CD%\.github\scripts\windows-production-api.cmake" ^
+            -D CMAKE_OBJECT_PATH_MAX=220 ^
             -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_ENABLE_LTO=OFF ^
             -D TDESKTOP_BUILD_ACCOUNT_SCROLL_TEST=ON ^
             -D TDESKTOP_BUILD_UPDATE_TESTS=ON ^
@@ -232,7 +276,7 @@ jobs:
           path: ${{ env.ELITEGRAM_APP_BUILD }}/Release/test_main_menu_accounts.exe
           if-no-files-found: ignore
           retention-days: 3
-      - name: Build optimized x64 test API candidate
+      - name: Build optimized x64 candidate
         working-directory: TBuild/src
         shell: cmd
         run: |
@@ -244,13 +288,35 @@ jobs:
         shell: pwsh
         run: .github/scripts/windows-candidate-package.ps1
       - uses: actions/upload-artifact@v6
+        if: env.ELITEGRAM_PRODUCTION_ACCEPTANCE != 'true'
         with:
           name: Elitegram-Desktop-v1.1.0-Telegram-v7.5.1-Windows-x64-test-api
           path: ${{ runner.temp }}/elitegram-candidate-artifact
           if-no-files-found: error
           retention-days: 14
+      - name: Smoke test the production API build with a disposable empty profile
+        if: env.ELITEGRAM_PRODUCTION_ACCEPTANCE == 'true'
+        working-directory: TBuild/src
+        shell: pwsh
+        run: .github/scripts/windows-candidate-smoke.ps1
+      - name: Verify both public pins and encrypt production acceptance package
+        if: env.ELITEGRAM_PRODUCTION_ACCEPTANCE == 'true'
+        working-directory: TBuild/src
+        shell: pwsh
+        env:
+          ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.ELITEGRAM_DESKTOP_UPDATE_PUBLIC_KEY }}
+          ELITEGRAM_ARTIFACT_RECIPIENT_CERT: ${{ vars.ELITEGRAM_ARTIFACT_RECIPIENT_CERT }}
+        run: .github/scripts/windows-production-envelope.ps1
+      - uses: actions/upload-artifact@v6
+        if: env.ELITEGRAM_PRODUCTION_ACCEPTANCE == 'true'
+        with:
+          name: Elitegram-Desktop-v1.1.0-Windows-x64-production-acceptance-encrypted
+          path: ${{ runner.temp }}/elitegram-production-encrypted
+          if-no-files-found: error
+          retention-days: 7
   smoke:
-    needs: build
+    needs: [validate, build]
+    if: needs.validate.outputs.production != 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
