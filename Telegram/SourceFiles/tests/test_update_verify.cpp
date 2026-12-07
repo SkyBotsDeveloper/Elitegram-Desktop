@@ -442,6 +442,13 @@ int main(int argc, char *argv[]) {
 		Check(!verify(body + ' ', signature), "Elitegram modified manifest rejected");
 		Check(!verify(body, signature, QStringLiteral("1.2.0")), "Elitegram current version rejected");
 		Check(!verify(body, signature, QStringLiteral("1.3.0")), "Elitegram downgrade rejected");
+		json.insert(QStringLiteral("size"), double(274776064));
+		Check(verify(encode(), SignWith(root, encode())).has_value(),
+			"Elitegram accepts the measured production image size");
+		json.insert(QStringLiteral("size"), double(kMaxImageSize + 1));
+		Check(!verify(encode(), SignWith(root, encode())),
+			"Elitegram refuses an image above its bounded limit");
+		json.insert(QStringLiteral("size"), double(payload.size()));
 		json.insert(QStringLiteral("project"), QStringLiteral("telegramdesktop/tdesktop"));
 		Check(!verify(encode(), SignWith(root, encode())), "Elitegram foreign project rejected");
 		json.insert(QStringLiteral("project"), QStringLiteral("SkyBotsDeveloper/Elitegram-Desktop"));

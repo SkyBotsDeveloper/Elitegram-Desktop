@@ -12,7 +12,7 @@ import tempfile
 import time
 
 
-MAX_IMAGE = 256 * 1024 * 1024
+MAX_IMAGE = 320 * 1024 * 1024
 MAX_MANIFEST = 64 * 1024
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 
@@ -122,6 +122,9 @@ def seal(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    inspect = commands.add_parser("check-image")
+    inspect.add_argument("executable", type=Path)
+    inspect.set_defaults(run=lambda args: image(args.executable))
     prepare = commands.add_parser("prepare")
     prepare.add_argument("--previous-version", required=True)
     prepare.add_argument("--version", required=True)

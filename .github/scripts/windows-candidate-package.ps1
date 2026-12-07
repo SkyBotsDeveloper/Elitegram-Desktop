@@ -12,6 +12,8 @@ if ($version.ProductName -ne 'Elitegram Desktop' -or
     $version.ProductVersion -notmatch '^1\.1\.0(?:\.0)?$') {
     throw 'Unexpected application brand or version.'
 }
+python Telegram/build/elitegram_update_release.py check-image (Join-Path $build 'Elitegram.exe')
+if ($LASTEXITCODE) { throw 'Elitegram.exe is outside the updater image format or size limit.' }
 Copy-Item -LiteralPath @((Join-Path $build 'Elitegram.exe'), (Join-Path $build 'ElitegramUpdate.exe')) -Destination $staging
 Get-ChildItem -LiteralPath $build -Filter '*.dll' -File | Copy-Item -Destination $staging
 Copy-Item -LiteralPath (Join-Path $build 'modules') -Destination $staging -Recurse

@@ -103,7 +103,7 @@ int main(int argc, char *argv[]) {
 		const auto result = InstallImage(
 			executable,
 			ReadBounded(manifest, 96 * 1024),
-			ReadBounded(candidate, 256 * 1024 * 1024),
+			ReadBounded(candidate, kMaxImageSize),
 			key,
 			QDateTime::currentSecsSinceEpoch(),
 			[&](const QString &version) { return Probe(executable, version); });

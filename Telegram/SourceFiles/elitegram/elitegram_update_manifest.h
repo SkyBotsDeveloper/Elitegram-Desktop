@@ -7,6 +7,8 @@
 
 namespace Elitegram::Updates {
 
+inline constexpr auto kMaxImageSize = qint64(320) * 1024 * 1024;
+
 struct Release {
 	QString version;
 	QString previousVersion;

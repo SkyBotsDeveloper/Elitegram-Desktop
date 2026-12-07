@@ -84,7 +84,7 @@ std::optional<Release> VerifyRelease(
 		|| (!installedVersion.isEmpty() && previousVersion != installedVersion)
 		|| issued <= 0 || expiry <= issued
 		|| (now > 0 && (issued > now || expiry <= now))
-		|| size <= 0 || size > Core::Updates::kMaxPayloadSize
+		|| size <= 0 || size > kMaxImageSize
 		|| sha256.size() != 64 || !hashPattern.match(sha256).hasMatch()
 		|| previousSha256.size() != 64 || !hashPattern.match(previousSha256).hasMatch()
 		|| previousSha256 == sha256) {

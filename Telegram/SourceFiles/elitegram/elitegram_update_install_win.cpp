@@ -15,7 +15,6 @@
 namespace Elitegram::Updates {
 namespace {
 
-constexpr auto kMaxImage = 256 * 1024 * 1024;
 constexpr auto kMaxEnvelope = 96 * 1024;
 
 QString BackupPath(const QString &executable) {
@@ -75,10 +74,10 @@ bool Finish(const QString &executable) {
 }
 
 bool Restore(const QString &executable, const Release &release) {
-	const auto current = ReadFile(executable, kMaxImage);
+	const auto current = ReadFile(executable, kMaxImageSize);
 	const auto hash = Digest(current);
 	if (hash != release.previousSha256) {
-		const auto backup = ReadFile(BackupPath(executable), kMaxImage);
+		const auto backup = ReadFile(BackupPath(executable), kMaxImageSize);
 		if ((!current.isEmpty() && hash != release.sha256)
 			|| !X64Image(backup)
 			|| Digest(backup) != release.previousSha256
@@ -142,7 +141,7 @@ InstallResult InstallImage(
 	if (!lock.tryLock(0) || QFileInfo::exists(PendingPath(executable))) {
 		return InstallResult::Refused;
 	}
-	const auto current = ReadFile(executable, kMaxImage);
+	const auto current = ReadFile(executable, kMaxImageSize);
 	if (!X64Image(current) || Digest(current) != release->previousSha256
 		|| !WriteFile(PendingPath(executable), envelope)) {
 		return InstallResult::Refused;
