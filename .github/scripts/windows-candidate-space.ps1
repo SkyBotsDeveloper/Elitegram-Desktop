@@ -69,6 +69,9 @@ switch ($Phase) {
         }
     }
     'BeforeStage' {
+        if ($env:ELITEGRAM_REQUIRE_PREPARED_CACHE -eq 'true') {
+            throw "The production build requires completed cache stage $Stage. No dependency rebuild was started."
+        }
         $minimum = switch ($Stage) { 'qt_6.12.0' { 18 }; 'tg_owt' { 12 }; 'tde2e' { 10 }; 'tdesktop_rust' { 10 }; default { 3 } }
         Show-Space "Starting dependency $Stage (minimum $minimum GiB)"
         $drive = (Get-Item -LiteralPath $root).PSDrive.Name

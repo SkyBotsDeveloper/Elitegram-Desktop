@@ -166,6 +166,8 @@ jobs:
         id: prepare
         working-directory: TBuild/src
         shell: cmd
+        env:
+          ELITEGRAM_REQUIRE_PREPARED_CACHE: ${{ needs.validate.outputs.production }}
         run: |
           call "%ELITEGRAM_VCVARS%" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           git config --global user.name "Elitegram Windows CI"
