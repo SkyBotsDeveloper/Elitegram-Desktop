@@ -9,7 +9,7 @@ foreach ($name in 'Elitegram.exe', 'ElitegramUpdate.exe', 'modules/x64/d3d/d3dco
 $version = (Get-Item -LiteralPath (Join-Path $build 'Elitegram.exe')).VersionInfo
 if ($version.ProductName -ne 'Elitegram Desktop' -or
     $version.FileVersion -notmatch '^7\.5\.1(?:\.0)?$' -or
-    $version.ProductVersion -notmatch '^1\.1\.0(?:\.0)?$') {
+    $version.ProductVersion -notmatch '^1\.1\.1(?:\.0)?$') {
     throw 'Unexpected application brand or version.'
 }
 python Telegram/build/elitegram_update_release.py check-image (Join-Path $build 'Elitegram.exe')
@@ -20,7 +20,7 @@ Copy-Item -LiteralPath (Join-Path $build 'modules') -Destination $staging -Recur
 Copy-Item -LiteralPath 'LICENSE','LEGAL' -Destination $staging
 @(
     "Source: $env:GITHUB_SHA"
-    'Elitegram Desktop 1.1.0 candidate, based on Telegram Desktop 7.5.1.'
+    'Elitegram Desktop 1.1.1 candidate, based on Telegram Desktop 7.5.1.'
     if ($env:ELITEGRAM_PRODUCTION_ACCEPTANCE -eq 'true') {
         'Windows x64, optimized Release configuration. Production API acceptance candidate, unsigned Authenticode.'
         'Isolated owner acceptance only. Preserve the installed client and original profile.'

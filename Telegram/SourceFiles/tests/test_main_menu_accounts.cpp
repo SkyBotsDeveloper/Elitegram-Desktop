@@ -2,9 +2,12 @@
 
 #include "base/invoke_queued.h"
 #include "styles/palette.h"
+#include "ui/click_handler.h"
 #include "ui/effects/animations.h"
 #include "ui/style/style_core_palette.h"
+#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/rp_window.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
@@ -83,7 +86,6 @@ bool Wheel(QWidget *target, int delta) {
 		+ buttonStyle.padding.bottom();
 	const auto width = scale(274);
 	const auto cover = scale(126);
-	const auto footer = scale(72);
 	const auto menuRows = {
 		u"My Profile", u"New Group", u"New Channel", u"Contacts",
 		u"Calls", u"Saved Messages", u"Settings", u"Night Mode",
@@ -147,12 +149,27 @@ bool Wheel(QWidget *target, int delta) {
 			addButton(layout.data(), QString::fromUtf16(label));
 		}
 		const auto night = layout->widgetAt(layout->count() - 1);
-		const auto fixed = cover + footer + (int(menuRows.size()) + 1)
-			* rowHeight;
-		const auto resize = [&](int visibleRows) {
+		const auto footer = layout->add(
+			object_ptr<Ui::VerticalLayout>(layout));
+		const auto brand = footer->add(
+			object_ptr<Ui::FlatLabel>(footer, u"Elitegram Desktop 1.1.1"_q),
+			{ scale(25), scale(6), scale(25), scale(1) });
+		const auto version = footer->add(
+			object_ptr<Ui::FlatLabel>(footer),
+			{ scale(25), scale(1), scale(25), scale(10) });
+		version->setMarkedText(TextWithEntities{ u"Telegram 7.5.1 \u2013 "_q }
+			.append(Ui::Text::Link(u"About"_q, 1)));
+		auto aboutClicks = 0;
+		version->setLink(1, std::make_shared<LambdaClickHandler>([&] {
+			++aboutClicks;
+		}));
+		layout->resizeToWidth(width);
+		const auto fixed = cover + footer->height()
+			+ (int(menuRows.size()) + 1) * rowHeight;
+		const auto resize = [&](int visibleRows, int extra = 0) {
 			const auto height = std::max(
 				cover + rowHeight,
-				fixed + visibleRows * rowHeight);
+				fixed + visibleRows * rowHeight + extra);
 			frame->resize(width, height);
 			outer->setGeometry(0, cover, width, height - cover);
 			accountViewport->setAvailableHeight(height - fixed);
@@ -172,6 +189,20 @@ bool Wheel(QWidget *target, int delta) {
 		const auto nightPosition = night->mapTo(frame, QPoint());
 		check(nightPosition.y() + night->height() <= frame->height(),
 			"Night Mode and earlier menu items visible");
+		check(brand->mapTo(frame, QPoint()).y()
+				<= nightPosition.y() + night->height() + scale(7)
+			&& version->mapTo(frame, QPoint()).y() + version->height()
+				<= frame->height(),
+			"compact footer immediately follows Night Mode and fits");
+		check(version->textMaxWidth() <= version->width(),
+			"version and About label fit the footer width");
+		const auto about = QPoint(
+			version->textMaxWidth() - scale(10),
+			version->height() / 2);
+		Mouse(version, QEvent::MouseButtonPress, about);
+		Mouse(version, QEvent::MouseButtonRelease, about);
+		Wait();
+		check(aboutClicks == 1, "About link is clickable");
 
 		if (count > 7) {
 			check(Wheel(accounts->viewport(), -120)
@@ -251,6 +282,15 @@ bool Wheel(QWidget *target, int delta) {
 		resize(3);
 		check(accounts->height() == std::min(count, 3) * rowHeight,
 			"short window reduces the inner viewport");
+		resize(3, rowHeight / 2);
+		check(accounts->height() == std::min(
+				count * rowHeight,
+				3 * rowHeight + rowHeight / 2)
+			&& !outer->scrollTopMax(),
+			"intermediate height uses all available space without outer scroll");
+		resize(9);
+		check(accounts->height() == std::min(count, 7) * rowHeight,
+			"tall window retains the seven-row maximum");
 		resize(-6);
 		check(outer->scrollTopMax() > 0, "outer scroll available as fallback");
 		outer->scrollToY(0);
@@ -261,6 +301,10 @@ bool Wheel(QWidget *target, int delta) {
 		}
 		outer->scrollToWidget(night);
 		check(outer->scrollTop() > 0, "outer fallback can reach Night Mode");
+		outer->scrollToWidget(version);
+		check(version->mapTo(frame, QPoint()).y() + version->height()
+				<= frame->height(),
+			"outer fallback can reach the full About label");
 
 		expanded->toggle(false, anim::type::normal);
 		Wait(340);

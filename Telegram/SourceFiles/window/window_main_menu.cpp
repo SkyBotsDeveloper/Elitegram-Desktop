@@ -19,7 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
-#include "core/update_channel.h"
+#include "core/version.h"
 #include "data/data_changes.h"
 #include "data/data_document_media.h"
 #include "data/data_folder.h"
@@ -346,10 +346,7 @@ MainMenu::MainMenu(
 , _menu(_inner->add(
 	object_ptr<Ui::VerticalLayout>(_inner.get()),
 	{ 0, st::mainMenuSkip, 0, 0 }))
-, _footer(_inner->add(object_ptr<Ui::RpWidget>(_inner.get())))
-, _telegram(
-	Ui::CreateChild<Ui::FlatLabel>(_footer.get(), st::mainMenuTelegramLabel))
-, _version(AddVersionLabel(_footer)) {
+, _footer(_inner->add(object_ptr<Ui::VerticalLayout>(_inner.get()))) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
 	setupUserpicButton();
@@ -358,6 +355,7 @@ MainMenu::MainMenu(
 	setupAccounts();
 	setupArchive();
 	setupMenu();
+	setupFooter();
 
 	const auto shadow = Ui::CreateChild<Ui::PlainShadow>(this);
 	widthValue(
@@ -376,47 +374,7 @@ MainMenu::MainMenu(
 		}
 	});
 
-	_footer->heightValue(
-	) | rpl::on_next([=] {
-		_telegram->moveToLeft(st::mainMenuFooterLeft, _footer->height() - st::mainMenuTelegramBottom - _telegram->height());
-		_version->moveToLeft(st::mainMenuFooterLeft, _footer->height() - st::mainMenuVersionBottom - _version->height());
-	}, _footer->lifetime());
-
-	rpl::combine(
-		heightValue(),
-		_inner->heightValue()
-	) | rpl::on_next([=] {
-		updateInnerControlsGeometry();
-	}, _inner->lifetime());
-
 	parentResized();
-
-	_telegram->setMarkedText(tr::link(
-		u"Telegram Desktop"_q,
-		u"https://desktop.telegram.org"_q));
-	_telegram->setLinksTrusted();
-	// The canary version is too long for the "Version {version}" form.
-	_version->setMarkedText(
-		tr::link(
-			Core::BuildIsCanary
-				? currentVersionShortText()
-				: tr::lng_settings_current_version(
-					tr::now,
-					lt_version,
-					currentVersionShortText()),
-			1) // Link 1.
-		.append(QChar(' '))
-		.append(QChar(8211))
-		.append(QChar(' '))
-		.append(tr::link(tr::lng_menu_about(tr::now), 2))); // Link 2.
-	_version->setLink(
-		1,
-		std::make_shared<UrlClickHandler>(Core::App().changelogLink()));
-	_version->setLink(
-		2,
-		std::make_shared<LambdaClickHandler>([=] {
-			controller->show(Box(AboutBox));
-		}));
 
 	rpl::combine(
 		_toggleAccounts->rightSkipValue(),
@@ -625,17 +583,23 @@ void MainMenu::setupAccounts() {
 		scroll->scroll());
 	inner->add(object_ptr<Ui::FixedHeightWidget>(inner, st::mainMenuSkip));
 
+	const auto add = events.addAccountButton;
+	Expects(add != nullptr);
 	rpl::combine(
-		heightValue(),
-		_menu->heightValue()
-	) | rpl::on_next([=](int height, int menuHeight) {
-		scroll->setAvailableHeight(height
-			- st::mainMenuCoverHeight
+		_scroll->heightValue(),
+		_shadow->heightValue(),
+		add->heightValue(),
+		_menu->heightValue(),
+		_footer->heightValue()
+	) | rpl::on_next([=](
+			int height,
+			int shadow,
+			int addHeight,
+			int menu,
+			int footer) {
+		scroll->setAvailableHeight(height - shadow - addHeight - menu - footer
 			- 3 * st::mainMenuSkip
-			- st::lineWidth
-			- rowHeight
-			- menuHeight
-			- st::mainMenuFooterHeightMin);
+			- st::lineWidth);
 	}, scroll->lifetime());
 
 	connect(qApp, &QApplication::focusChanged, scroll, [=](
@@ -659,6 +623,30 @@ void MainMenu::setupAccounts() {
 	_accounts->finishAnimating();
 
 	_shadow->setDuration(0)->toggleOn(_accounts->shownValue());
+}
+
+void MainMenu::setupFooter() {
+	const auto brand = _footer->add(
+		object_ptr<Ui::FlatLabel>(_footer.get(), st::mainMenuTelegramLabel),
+		st::mainMenuFooterBrandMargin);
+	brand->setMarkedText(tr::link(
+		u"Elitegram Desktop %1"_q.arg(QString::fromLatin1(ElitegramVersionStr)),
+		u"https://skybotsdeveloper.github.io/Elitegram-Desktop/"_q));
+	brand->setLinksTrusted();
+
+	const auto version = _footer->add(
+		object_ptr<Ui::FlatLabel>::fromRaw(AddVersionLabel(_footer).get()),
+		st::mainMenuFooterVersionMargin);
+	version->setMarkedText(tr::link(
+		u"Telegram %1"_q.arg(QString::fromLatin1(AppVersionStr)),
+		1
+	).append(u" \u2013 "_q).append(tr::link(tr::lng_menu_about(tr::now), 2)));
+	version->setLink(
+		1,
+		std::make_shared<UrlClickHandler>(Core::App().changelogLink()));
+	version->setLink(2, std::make_shared<LambdaClickHandler>([=] {
+		_controller->show(Box(AboutBox));
+	}));
 }
 
 void MainMenu::setupAccountsToggle() {
@@ -903,21 +891,6 @@ void MainMenu::updateControlsGeometry() {
 	// Allow cover shadow over the scrolled content.
 	const auto top = st::mainMenuCoverHeight - st::lineWidth;
 	_scroll->setGeometry(0, top, width(), height() - top);
-	updateInnerControlsGeometry();
-}
-
-void MainMenu::updateInnerControlsGeometry() {
-	const auto contentHeight = _accounts->height()
-		+ _shadow->height()
-		+ st::mainMenuSkip
-		+ _menu->height();
-	const auto available = height() - st::mainMenuCoverHeight - contentHeight;
-	const auto footerHeight = std::max(
-		available,
-		st::mainMenuFooterHeightMin);
-	if (_footer->height() != footerHeight) {
-		_footer->resize(_footer->width(), footerHeight);
-	}
 }
 
 void MainMenu::chooseEmojiStatus() {

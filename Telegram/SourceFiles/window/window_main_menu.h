@@ -75,8 +75,8 @@ private:
 	void setupEmojiStatusDismiss();
 	void setupArchive();
 	void setupMenu();
+	void setupFooter();
 	void updateControlsGeometry();
-	void updateInnerControlsGeometry();
 	void initResetScaleButton();
 	void toggleAccounts();
 	void chooseEmojiStatus();
@@ -102,9 +102,7 @@ private:
 	not_null<Ui::SlideWrap<Ui::VerticalLayout>*> _accounts;
 	not_null<Ui::SlideWrap<Ui::PlainShadow>*> _shadow;
 	not_null<Ui::VerticalLayout*> _menu;
-	not_null<Ui::RpWidget*> _footer;
-	not_null<Ui::FlatLabel*> _telegram;
-	not_null<Ui::FlatLabel*> _version;
+	not_null<Ui::VerticalLayout*> _footer;
 	QPointer<Ui::SettingsButton> _nightThemeToggle;
 	rpl::event_stream<bool> _nightThemeSwitches;
 	base::Timer _nightThemeSwitch;

@@ -62,12 +62,12 @@ void MainMenuAccountsScroll::resizeEvent(QResizeEvent *e) {
 
 int MainMenuAccountsScroll::viewportHeight() const {
 	constexpr auto kMaxVisibleRows = 7;
-	const auto visibleRows = std::clamp(
-		_availableHeight / _rowHeight,
-		1,
-		kMaxVisibleRows);
+	const auto available = std::clamp(
+		_availableHeight,
+		_rowHeight,
+		kMaxVisibleRows * _rowHeight);
 	const auto rows = _scroll.widget();
-	return rows ? std::min(rows->height(), visibleRows * _rowHeight) : 0;
+	return rows ? std::min(rows->height(), available) : 0;
 }
 
 void MainMenuAccountsScroll::updateHeight() {

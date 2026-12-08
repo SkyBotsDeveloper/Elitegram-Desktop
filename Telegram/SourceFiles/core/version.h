@@ -24,6 +24,6 @@ constexpr auto AppName = "Elitegram Desktop"_cs;
 constexpr auto AppFile = "Elitegram"_cs;
 constexpr auto AppVersion = 7005001;
 constexpr auto AppVersionStr = "7.5.1";
-constexpr auto ElitegramVersionStr = "1.1.0";
+constexpr auto ElitegramVersionStr = "1.1.1";
 constexpr auto AppBetaVersion = false;
 constexpr auto AppAlphaVersion = TDESKTOP_ALPHA_VERSION;

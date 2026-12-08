@@ -31,7 +31,6 @@ mainMenuCoverNameTop: 84px;
 mainMenuCoverStatusLeft: mainMenuCoverNameLeft;
 mainMenuCoverStatusTop: 103px;
 mainMenuSkip: 6px;
-mainMenuFooterHeightMin: 80px;
 mainMenu: Menu(defaultMenu) {
 	itemFg: windowBoldFg;
 	itemFgOver: windowBoldFgOver;
@@ -46,8 +45,7 @@ mainMenu: Menu(defaultMenu) {
 	}
 	itemToggleShift: 11px;
 }
-mainMenuFooterLeft: 25px;
-mainMenuTelegramBottom: 38px;
-mainMenuVersionBottom: 17px;
+mainMenuFooterBrandMargin: margins(25px, 6px, 25px, 1px);
+mainMenuFooterVersionMargin: margins(25px, 1px, 25px, 10px);
 mainMenuToggleSize: 6px;
 mainMenuTogglePosition: point(30px, 30px);
