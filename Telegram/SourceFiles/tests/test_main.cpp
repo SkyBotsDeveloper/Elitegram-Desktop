@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/invoke_queued.h"
 #include "base/integration.h"
 #include "ui/effects/animations.h"
+#include "ui/main_queue_processor.h"
 #include "ui/widgets/rp_window.h"
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
@@ -198,6 +199,7 @@ int main(int argc, char *argv[]) {
 
 	base::Integration::Set(&base);
 	Ui::Integration::Set(&ui);
+	Ui::MainQueueProcessor processor;
 
 	InvokeQueued(&app, [=] {
 		new Ui::Animations::Manager();

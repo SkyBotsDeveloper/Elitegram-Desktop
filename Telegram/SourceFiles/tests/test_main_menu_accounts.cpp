@@ -160,9 +160,10 @@ bool Wheel(QWidget *target, int delta) {
 		version->setMarkedText(TextWithEntities{ u"Telegram 7.5.1 \u2013 "_q }
 			.append(Ui::Text::Link(u"About"_q, 1)));
 		auto aboutClicks = 0;
-		version->setLink(1, std::make_shared<LambdaClickHandler>([&] {
+		const auto aboutHandler = std::make_shared<LambdaClickHandler>([&] {
 			++aboutClicks;
-		}));
+		});
+		version->setLink(1, aboutHandler);
 		layout->resizeToWidth(width);
 		const auto fixed = cover + footer->height()
 			+ (int(menuRows.size()) + 1) * rowHeight;
@@ -200,9 +201,11 @@ bool Wheel(QWidget *target, int delta) {
 			version->textMaxWidth() - scale(10),
 			version->height() / 2);
 		Mouse(version, QEvent::MouseButtonPress, about);
+		check(ClickHandler::getPressed() == aboutHandler,
+			"native hit test selects the About link");
 		Mouse(version, QEvent::MouseButtonRelease, about);
-		Wait();
-		check(aboutClicks == 1, "About link is clickable");
+		Wait(100);
+		check(aboutClicks == 1, "About link invokes its callback");
 
 		if (count > 7) {
 			check(Wheel(accounts->viewport(), -120)
